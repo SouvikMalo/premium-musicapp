@@ -56,7 +56,29 @@ class MusicRepository(private val context: Context) {
                 }
             }
 
-        songs
+        mergeSameAlbums(songs)
+    }
+
+    /**
+     * Android gives an album a different id when its songs have different artist tags.
+     * So songs of ONE album can end up as several albums. Here every song whose album
+     * name matches (ignoring capitals and extra spaces) gets the same album id.
+     */
+    private fun mergeSameAlbums(songs: List<Song>): List<Song> {
+        val canonicalIds = HashMap<String, Long>()
+        return songs.map { song ->
+            if (song.album == UNKNOWN_ALBUM) {
+                song
+            } else {
+                val key = song.album.lowercase().replace(Regex("\\s+"), " ").trim()
+                val canonical = canonicalIds.getOrPut(key) { song.albumId }
+                if (canonical == song.albumId) song else song.copy(albumId = canonical)
+            }
+        }
+    }
+
+    private companion object {
+        const val UNKNOWN_ALBUM = "Unknown album"
     }
 
     private fun clean(value: String?, fallback: String): String =

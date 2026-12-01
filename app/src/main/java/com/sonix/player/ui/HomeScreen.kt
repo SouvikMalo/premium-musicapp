@@ -124,13 +124,22 @@ fun HomeScreen(
     }
     val albums = remember(albumSongs) {
         albumSongs.map { (id, list) ->
-            Album(id, list.first().album, list.first().artist, list.first(), list.size)
+            Album(id, list.first().album, albumArtist(list), list.first(), list.size)
         }
     }
     val albumById = remember(albums) { albums.associateBy { it.id } }
+    // Every artist is listed on their own, and appears for every song their name is part of
     val artists = remember(music) {
-        music.groupBy { it.artist }
-            .map { (name, list) -> Artist(name, list) }
+        val names = LinkedHashMap<String, String>()          // lowercase -> name as first seen
+        val bySong = LinkedHashMap<String, MutableList<Song>>()
+        music.forEach { song ->
+            song.artists.forEach { name ->
+                val key = name.lowercase()
+                names.getOrPut(key) { name }
+                bySong.getOrPut(key) { mutableListOf() }.add(song)
+            }
+        }
+        bySong.map { (key, list) -> Artist(names.getValue(key), list) }
             .sortedByDescending { it.songs.size }
     }
 
@@ -257,6 +266,21 @@ private fun interleave(lists: List<List<Feature>>, max: Int): List<Feature> {
         i++
     }
     return out
+}
+
+/**
+ * The artist shown under an album. If one or more artists are on EVERY track (like the
+ * music director), show them. Otherwise it is "Various artists".
+ */
+private fun albumArtist(list: List<Song>): String {
+    if (list.size == 1) return list.first().artist
+    val common = list
+        .map { song -> song.artists.map { it.lowercase() }.toSet() }
+        .reduce { acc, names -> acc intersect names }
+    if (common.isEmpty()) return "Various artists"
+    return list.first().artists
+        .filter { it.lowercase() in common }
+        .joinToString(", ")
 }
 
 /** Featured = a mix of songs, albums and playlists (most played songs first). */
