@@ -17,7 +17,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Optimized, precompiled build = much smoother than debug
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt")
+            )
+            // Sign with the debug key so it installs without making your own keystore
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -54,4 +62,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.core:core-ktx:1.13.1")
+
+    // Installs Compose's precompiled "baseline profiles" so scrolling is smooth from the first launch
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 }

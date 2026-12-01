@@ -27,11 +27,19 @@ import androidx.compose.ui.unit.dp
 import com.sonix.player.data.Song
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+private const val THUMB_SIZE = 256
+
 private object ArtCache {
-    private val cache = LruCache<Long, ImageBitmap>(100)
+    private val cache = LruCache<Long, ImageBitmap>(150)
     private val misses: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+    // Only 3 covers load at the same time, so scrolling never floods the phone
+    val loadLimiter = Semaphore(3)
 
     fun get(id: Long): ImageBitmap? = cache.get(id)
     fun put(id: Long, bitmap: ImageBitmap) { cache.put(id, bitmap) }
@@ -58,16 +66,20 @@ fun Artwork(
 
     val bitmap by produceState<ImageBitmap?>(initialValue = ArtCache.get(song.id), key1 = song.id) {
         if (value == null && !ArtCache.isMiss(song.id)) {
-            value = withContext(Dispatchers.IO) {
-                try {
-                    val bmp = context.contentResolver
-                        .loadThumbnail(song.uri, Size(300, 300), null)
-                        .asImageBitmap()
-                    ArtCache.put(song.id, bmp)
-                    bmp
-                } catch (e: Exception) {
-                    ArtCache.markMiss(song.id)
-                    null
+            value = ArtCache.loadLimiter.withPermit {
+                // If this cover already scrolled off screen, skip the work
+                ensureActive()
+                ArtCache.get(song.id) ?: withContext(Dispatchers.IO) {
+                    try {
+                        val bmp = context.contentResolver
+                            .loadThumbnail(song.uri, Size(THUMB_SIZE, THUMB_SIZE), null)
+                            .asImageBitmap()
+                        ArtCache.put(song.id, bmp)
+                        bmp
+                    } catch (e: Exception) {
+                        ArtCache.markMiss(song.id)
+                        null
+                    }
                 }
             }
         }

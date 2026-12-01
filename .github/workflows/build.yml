@@ -20,10 +20,10 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sonix-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: sonix-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
