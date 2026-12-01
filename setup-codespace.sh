@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 set -e
 
-# ---------- Java (needed by Gradle + Android) ----------
-if ! command -v java > /dev/null 2>&1; then
-  echo ">> Java not found, installing JDK 17..."
+# ---------- Java 17 (Gradle 8.9 + Kotlin 1.9 break on newer JDKs like 25) ----------
+JAVA17="/usr/lib/jvm/java-17-openjdk-amd64"
+if [ ! -d "$JAVA17" ]; then
+  echo ">> Installing JDK 17..."
   sudo apt-get update -y
   sudo apt-get install -y openjdk-17-jdk
+fi
+export JAVA_HOME="$JAVA17"
+export PATH="$JAVA_HOME/bin:$PATH"
+
+if ! grep -q "java-17-openjdk-amd64" "$HOME/.bashrc"; then
+  echo "export JAVA_HOME=$JAVA17" >> "$HOME/.bashrc"
+  echo 'export PATH=$JAVA_HOME/bin:$PATH' >> "$HOME/.bashrc"
 fi
 
 # ---------- Android SDK ----------
@@ -42,4 +50,5 @@ if [ ! -f gradlew ]; then
 fi
 
 chmod +x gradlew
-echo ">> Done. Now run: ./gradlew assembleDebug"
+echo ">> Done. Run: source ~/.bashrc && ./gradlew --stop && ./gradlew assembleRelease"
+echo ">> APK: app/build/outputs/apk/release/app-release.apk"

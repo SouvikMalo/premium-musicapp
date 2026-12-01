@@ -3,6 +3,8 @@ package com.sonix.player.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sonix.player.data.Song
 import com.sonix.player.ui.theme.SonixBackground
 import com.sonix.player.ui.theme.SonixTextSecondary
 
@@ -60,6 +63,11 @@ fun SonixApp() {
     val state by viewModel.state.collectAsState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<Detail?>(null) }
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    var showCreate by remember { mutableStateOf(false) }
+    var pendingSong by remember { mutableStateOf<Song?>(null) }
 
     val permission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -85,15 +93,38 @@ fun SonixApp() {
         if (granted) viewModel.load()
     }
 
+    // Back button closes Settings / an album page first, instead of leaving the app
+    BackHandler(enabled = showSettings || detail != null) {
+        if (showSettings) showSettings = false else detail = null
+    }
+
+    val actions = remember(viewModel) {
+        HomeActions(
+            onPlay = { song -> viewModel.recordPlay(song) },
+            onOpenSettings = { showSettings = true },
+            onOpenDetail = { d -> detail = d },
+            onSongMenu = { song -> menuSong = song },
+            onCreatePlaylist = {
+                pendingSong = null
+                showCreate = true
+            },
+            onRefreshPicks = { viewModel.refreshPicks(force = true) }
+        )
+    }
+
     Scaffold(
         containerColor = SonixBackground,
         bottomBar = {
             NavigationBar(containerColor = Color.Black.copy(alpha = 0.92f)) {
                 tabs.forEachIndexed { index, tab ->
-                    val selected = index == selectedTab
+                    val selected = index == selectedTab && !showSettings && detail == null
                     NavigationBarItem(
                         selected = selected,
-                        onClick = { selectedTab = index },
+                        onClick = {
+                            selectedTab = index
+                            showSettings = false
+                            detail = null
+                        },
                         icon = {
                             Icon(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -114,16 +145,73 @@ fun SonixApp() {
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-            when (selectedTab) {
-                0 -> HomeScreen(
+            val currentDetail = detail
+            when {
+                showSettings -> SettingsScreen(
+                    initialKey = viewModel.apiKey,
+                    initialModel = viewModel.model,
+                    onSave = { key, model -> viewModel.saveSettings(key, model) },
+                    onBack = { showSettings = false }
+                )
+
+                currentDetail != null -> DetailScreen(
+                    detail = currentDetail,
+                    onBack = { detail = null },
+                    onPlay = { song -> viewModel.recordPlay(song) },
+                    onSongMenu = { song -> menuSong = song },
+                    onDeletePlaylist = { id ->
+                        viewModel.deletePlaylist(id)
+                        detail = null
+                    },
+                    onSaveAiPlaylist = { playlist ->
+                        viewModel.saveAiPlaylist(playlist)
+                        Toast.makeText(context, "Saved to your playlists", Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                selectedTab == 0 -> HomeScreen(
                     state = state,
                     permissionGranted = granted,
-                    onRequestPermission = { launcher.launch(permission) }
+                    onRequestPermission = { launcher.launch(permission) },
+                    actions = actions
                 )
-                1 -> Placeholder("Search")
+
+                selectedTab == 1 -> Placeholder("Search")
                 else -> Placeholder("Your Library")
             }
         }
+    }
+
+    menuSong?.let { song ->
+        AddToPlaylistDialog(
+            song = song,
+            playlists = state.playlists,
+            onPick = { playlist ->
+                viewModel.addToPlaylist(playlist.id, song.id)
+                menuSong = null
+                Toast.makeText(context, "Added to ${playlist.name}", Toast.LENGTH_SHORT).show()
+            },
+            onNewPlaylist = {
+                pendingSong = song
+                menuSong = null
+                showCreate = true
+            },
+            onDismiss = { menuSong = null }
+        )
+    }
+
+    if (showCreate) {
+        CreatePlaylistDialog(
+            onCreate = { name ->
+                viewModel.createPlaylist(name, pendingSong?.id)
+                pendingSong = null
+                showCreate = false
+            },
+            onDismiss = {
+                showCreate = false
+                pendingSong = null
+            }
+        )
     }
 }
 

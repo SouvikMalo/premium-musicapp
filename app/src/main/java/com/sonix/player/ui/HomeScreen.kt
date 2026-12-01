@@ -2,12 +2,14 @@ package com.sonix.player.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,14 +18,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,7 +51,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sonix.player.data.AiPicks
 import com.sonix.player.data.Album
+import com.sonix.player.data.Artist
+import com.sonix.player.data.Playlist
 import com.sonix.player.data.Song
 import com.sonix.player.ui.theme.SonixBackground
 import com.sonix.player.ui.theme.SonixCard
@@ -49,29 +62,142 @@ import com.sonix.player.ui.theme.SonixGreen
 import com.sonix.player.ui.theme.SonixTextSecondary
 import java.util.Calendar
 
-private const val FILTER_ALL = 0
-private const val FILTER_SONGS = 1
-private const val FILTER_ALBUMS = 2
+/** Everything the Home screen can ask the rest of the app to do. */
+class HomeActions(
+    val onPlay: (Song) -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onOpenDetail: (Detail) -> Unit,
+    val onSongMenu: (Song) -> Unit,
+    val onCreatePlaylist: () -> Unit,
+    val onRefreshPicks: () -> Unit
+)
+
+private val FILTERS = listOf("All", "Music", "Albums", "AudioBooks", "Artists", "Playlists")
+
+/** One tile on Home: a song, an album or a playlist, each with its own label. */
+private sealed interface Feature {
+    val key: String
+    val label: String
+    val title: String
+    val subtitle: String
+    val cover: Song
+
+    data class OfSong(val song: Song) : Feature {
+        override val key = "s${song.id}"
+        override val label = "Song"
+        override val title = song.title
+        override val subtitle = song.artist
+        override val cover = song
+    }
+
+    data class OfAlbum(val album: Album) : Feature {
+        override val key = "a${album.id}"
+        override val label = "Album"
+        override val title = album.name
+        override val subtitle = album.artist
+        override val cover = album.cover
+    }
+
+    data class OfPlaylist(val playlist: Playlist, override val cover: Song) : Feature {
+        override val key = "p${playlist.id}"
+        override val label = "Playlist"
+        override val title = playlist.name
+        override val subtitle = "${playlist.songIds.size} songs"
+    }
+}
 
 @Composable
 fun HomeScreen(
     state: HomeState,
     permissionGranted: Boolean,
-    onRequestPermission: () -> Unit
+    onRequestPermission: () -> Unit,
+    actions: HomeActions
 ) {
-    var filter by rememberSaveable { mutableIntStateOf(FILTER_ALL) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
 
     val songs = state.songs
-    val albums = remember(songs) {
-        songs.groupBy { it.albumId }.map { (id, list) ->
-            Album(
-                id = id,
-                name = list.first().album,
-                artist = list.first().artist,
-                cover = list.first(),
-                trackCount = list.size
+    val byId = remember(songs) { songs.associateBy { it.id } }
+    val music = remember(songs) { songs.filter { !it.isAudiobook } }
+    val audiobooks = remember(songs) { songs.filter { it.isAudiobook } }
+    val albumSongs = remember(music) {
+        music.groupBy { it.albumId }.mapValues { (_, list) -> list.sortedBy { it.track } }
+    }
+    val albums = remember(albumSongs) {
+        albumSongs.map { (id, list) ->
+            Album(id, list.first().album, list.first().artist, list.first(), list.size)
+        }
+    }
+    val albumById = remember(albums) { albums.associateBy { it.id } }
+    val artists = remember(music) {
+        music.groupBy { it.artist }
+            .map { (name, list) -> Artist(name, list) }
+            .sortedByDescending { it.songs.size }
+    }
+
+    val openAlbum = remember(albumSongs, actions) {
+        { album: Album ->
+            actions.onOpenDetail(
+                Detail(
+                    kind = "Album",
+                    title = album.name,
+                    subtitle = "${album.artist} · ${album.trackCount} songs",
+                    songs = albumSongs[album.id].orEmpty()
+                )
             )
         }
+    }
+    val openArtist = remember(actions) {
+        { artist: Artist ->
+            actions.onOpenDetail(
+                Detail(
+                    kind = "Artist",
+                    title = artist.name,
+                    subtitle = "${artist.songs.size} songs",
+                    songs = artist.songs
+                )
+            )
+        }
+    }
+    val openPlaylist = remember(byId, actions) {
+        { playlist: Playlist ->
+            val list = playlist.songIds.mapNotNull { byId[it] }
+            actions.onOpenDetail(
+                if (playlist.ai) {
+                    Detail(
+                        kind = "Playlist",
+                        title = playlist.name,
+                        subtitle = "Made for you · ${list.size} songs",
+                        songs = list,
+                        aiPlaylist = playlist
+                    )
+                } else {
+                    Detail(
+                        kind = "Playlist",
+                        title = playlist.name,
+                        subtitle = "${list.size} songs",
+                        songs = list,
+                        playlistId = playlist.id
+                    )
+                }
+            )
+        }
+    }
+    val openFeature = remember(actions, openAlbum, openPlaylist) {
+        { feature: Feature ->
+            when (feature) {
+                is Feature.OfSong -> actions.onPlay(feature.song)
+                is Feature.OfAlbum -> openAlbum(feature.album)
+                is Feature.OfPlaylist -> openPlaylist(feature.playlist)
+            }
+        }
+    }
+
+    val featured = remember(music, albums, state.playlists, state.playCounts, byId) {
+        buildFeatured(music, albums, state.playlists, state.playCounts, byId)
+    }
+    val recent = remember(state.recentIds, byId) { state.recentIds.mapNotNull { byId[it] } }
+    val picks = remember(state.ai.picks, albumById, byId) {
+        buildPicks(state.ai.picks, albumById, byId)
     }
 
     Box(Modifier.fillMaxSize().background(SonixBackground)) {
@@ -101,51 +227,297 @@ fun HomeScreen(
             }
 
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                item { Header() }
+                item(key = "header") { Header(actions.onOpenSettings) }
+                item(key = "chips") { FilterChips(filter) { filter = it } }
 
-                item {
-                    FilterChips(selected = filter, onSelect = { filter = it })
-                }
-
-                if (filter == FILTER_ALL) {
-                    item {
-                        Spacer(Modifier.height(16.dp))
-                        QuickPickGrid(songs.take(6))
-                    }
-                }
-
-                if (filter == FILTER_ALL) {
-                    item { SectionTitle("Recently added") }
-                    item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(songs.take(15), key = { it.id }) { SongCard(it) }
-                        }
-                    }
-                }
-
-                if (filter == FILTER_ALL || filter == FILTER_ALBUMS) {
-                    item { SectionTitle("Your albums") }
-                    item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(albums, key = { it.id }) { AlbumCard(it) }
-                        }
-                    }
-                }
-
-                if (filter == FILTER_ALL || filter == FILTER_SONGS) {
-                    item { SectionTitle("All songs") }
-                    items(songs, key = { it.id }) { SongRow(it) }
+                when (filter) {
+                    0 -> homeSections(featured, recent, picks, state, actions, openFeature)
+                    1 -> musicSection(music, actions)
+                    2 -> albumsSection(albums, openAlbum)
+                    3 -> audiobooksSection(audiobooks, actions)
+                    4 -> artistsSection(artists, openArtist)
+                    else -> playlistsSection(state.playlists, byId, actions, openPlaylist)
                 }
             }
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Which tiles go where
+// ---------------------------------------------------------------------------------------------
+
+private fun interleave(lists: List<List<Feature>>, max: Int): List<Feature> {
+    val out = mutableListOf<Feature>()
+    var i = 0
+    while (out.size < max && lists.any { i < it.size }) {
+        for (list in lists) {
+            if (i < list.size && out.size < max) out.add(list[i])
+        }
+        i++
+    }
+    return out
+}
+
+/** Featured = a mix of songs, albums and playlists (most played songs first). */
+private fun buildFeatured(
+    music: List<Song>,
+    albums: List<Album>,
+    playlists: List<Playlist>,
+    counts: Map<Long, Int>,
+    byId: Map<Long, Song>
+): List<Feature> {
+    val playlistItems = playlists.mapNotNull { p ->
+        p.songIds.firstNotNullOfOrNull { byId[it] }?.let { Feature.OfPlaylist(p, it) }
+    }.take(2)
+    val albumItems = albums.filter { it.trackCount >= 2 }
+        .ifEmpty { albums }
+        .take(3)
+        .map { Feature.OfAlbum(it) }
+    val songItems = music
+        .sortedByDescending { counts[it.id] ?: 0 }
+        .take(8)
+        .map { Feature.OfSong(it) }
+
+    return interleave(listOf(songItems, albumItems, playlistItems), 8)
+}
+
+/** Gemini's picks, resolved against the library. */
+private fun buildPicks(
+    picks: AiPicks?,
+    albumById: Map<Long, Album>,
+    byId: Map<Long, Song>
+): List<Feature> {
+    if (picks == null) return emptyList()
+    val playlists = picks.playlists.mapNotNull { p ->
+        p.songIds.firstNotNullOfOrNull { byId[it] }?.let { Feature.OfPlaylist(p, it) }
+    }
+    val albums = picks.albumIds.mapNotNull { albumById[it] }.map { Feature.OfAlbum(it) }
+    val songs = picks.songIds.mapNotNull { byId[it] }
+        .filter { !it.isAudiobook }
+        .map { Feature.OfSong(it) }
+    return interleave(listOf(playlists, albums, songs), 14)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sections for each filter chip
+// ---------------------------------------------------------------------------------------------
+
+private fun LazyListScope.homeSections(
+    featured: List<Feature>,
+    recent: List<Song>,
+    picks: List<Feature>,
+    state: HomeState,
+    actions: HomeActions,
+    openFeature: (Feature) -> Unit
+) {
+    item(key = "t_featured") { SectionTitle("Featured") }
+    item(key = "featured") { FeaturedGrid(featured, openFeature) }
+
+    item(key = "t_recent") { SectionTitle("Recent") }
+    item(key = "recent") {
+        if (recent.isEmpty()) {
+            HintText("Songs you play will show up here.")
+        } else {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                items(recent, key = { it.id }) { song ->
+                    SongCard(song) { actions.onPlay(song) }
+                }
+            }
+        }
+    }
+
+    item(key = "t_picks") {
+        PicksTitle(
+            hasKey = state.hasApiKey,
+            loading = state.ai.loading,
+            onRefresh = actions.onRefreshPicks
+        )
+    }
+    item(key = "picks") { PicksBody(state, picks, openFeature, actions) }
+}
+
+private fun LazyListScope.musicSection(music: List<Song>, actions: HomeActions) {
+    if (music.isEmpty()) {
+        item(key = "music_empty") { HintText("No music found. Tracks shorter than 20 minutes show up here.") }
+        return
+    }
+    item(key = "music_top") { Spacer(Modifier.height(16.dp)) }
+    items(music, key = { it.id }) { song ->
+        SongRow(
+            song = song,
+            subtitle = song.artist,
+            onClick = { actions.onPlay(song) },
+            onMenu = { actions.onSongMenu(song) }
+        )
+    }
+}
+
+private fun LazyListScope.albumsSection(albums: List<Album>, onOpen: (Album) -> Unit) {
+    if (albums.isEmpty()) {
+        item(key = "albums_empty") { HintText("No albums found yet.") }
+        return
+    }
+    item(key = "albums_top") { Spacer(Modifier.height(12.dp)) }
+    items(albums.chunked(2), key = { "al${it.first().id}" }) { pair ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            pair.forEach { album ->
+                AlbumTile(album, Modifier.weight(1f)) { onOpen(album) }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+private fun LazyListScope.audiobooksSection(audiobooks: List<Song>, actions: HomeActions) {
+    if (audiobooks.isEmpty()) {
+        item(key = "books_empty") {
+            HintText("No audiobooks found. Tracks longer than 20 minutes show up here.")
+        }
+        return
+    }
+    item(key = "books_top") { Spacer(Modifier.height(16.dp)) }
+    items(audiobooks, key = { it.id }) { song ->
+        SongRow(
+            song = song,
+            subtitle = songSubtitle(song),
+            onClick = { actions.onPlay(song) },
+            onMenu = { actions.onSongMenu(song) }
+        )
+    }
+}
+
+private fun LazyListScope.artistsSection(artists: List<Artist>, onOpen: (Artist) -> Unit) {
+    if (artists.isEmpty()) {
+        item(key = "artists_empty") { HintText("No artists found yet.") }
+        return
+    }
+    item(key = "artists_top") { Spacer(Modifier.height(16.dp)) }
+    items(artists, key = { "ar${it.name}" }) { artist ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpen(artist) }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Artwork(artist.cover, Modifier.size(56.dp), CircleShape)
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(
+                    text = artist.name,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Artist · ${artist.songs.size} songs",
+                    color = SonixTextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+        }
+    }
+}
+
+private fun LazyListScope.playlistsSection(
+    playlists: List<Playlist>,
+    byId: Map<Long, Song>,
+    actions: HomeActions,
+    onOpen: (Playlist) -> Unit
+) {
+    item(key = "pl_top") { Spacer(Modifier.height(16.dp)) }
+    item(key = "pl_create") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { actions.onCreatePlaylist() }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(SonixCard),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    tint = SonixGreen,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            Text(
+                text = "Create playlist",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 14.dp)
+            )
+        }
+    }
+    if (playlists.isEmpty()) {
+        item(key = "pl_empty") {
+            HintText("No playlists yet. Create one, then add songs with the three-dot menu.")
+        }
+    }
+    items(playlists, key = { "pl${it.id}" }) { playlist ->
+        val cover = playlist.songIds.firstNotNullOfOrNull { byId[it] }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpen(playlist) }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (cover != null) {
+                Artwork(cover, Modifier.size(56.dp), RoundedCornerShape(4.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(SonixCard),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = SonixTextSecondary
+                    )
+                }
+            }
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(
+                    text = playlist.name,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Playlist · ${playlist.songIds.size} songs",
+                    color = SonixTextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pieces
+// ---------------------------------------------------------------------------------------------
 
 private fun greeting(): String {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -157,12 +529,12 @@ private fun greeting(): String {
 }
 
 @Composable
-private fun Header() {
+private fun Header(onOpenSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -172,23 +544,26 @@ private fun Header() {
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f)
         )
-        Icon(
-            imageVector = Icons.Outlined.Settings,
-            contentDescription = "Settings",
-            tint = Color.White,
-            modifier = Modifier.size(26.dp)
-        )
+        IconButton(onClick = onOpenSettings) {
+            Icon(
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = "Settings",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+        }
     }
 }
 
 @Composable
 private fun FilterChips(selected: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("All", "Songs", "Albums")
     Row(
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        labels.forEachIndexed { index, label ->
+        FILTERS.forEachIndexed { index, label ->
             val isSelected = index == selected
             Box(
                 modifier = Modifier
@@ -209,44 +584,6 @@ private fun FilterChips(selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun QuickPickGrid(songs: List<Song>) {
-    Column(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        songs.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { QuickPick(it, Modifier.weight(1f)) }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickPick(song: Song, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .height(56.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(SonixCard.copy(alpha = 0.9f))
-            .clickable { /* playback comes later */ },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Artwork(song, Modifier.size(56.dp), RoundedCornerShape(0.dp))
-        Text(
-            text = song.title,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp)
-        )
-    }
-}
-
-@Composable
 private fun SectionTitle(title: String) {
     Text(
         text = title,
@@ -258,11 +595,76 @@ private fun SectionTitle(title: String) {
 }
 
 @Composable
-private fun SongCard(song: Song) {
+private fun HintText(text: String) {
+    Text(
+        text = text,
+        color = SonixTextSecondary,
+        fontSize = 14.sp,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
+private fun FeaturedGrid(features: List<Feature>, onClick: (Feature) -> Unit) {
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        features.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { feature ->
+                    FeaturedBox(feature, Modifier.weight(1f)) { onClick(feature) }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedBox(feature: Feature, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier = modifier
+            .height(56.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(SonixCard.copy(alpha = 0.9f))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Artwork(feature.cover, Modifier.size(56.dp), RoundedCornerShape(0.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = feature.title,
+                color = Color.White,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            // The small label: Song, Album or Playlist
+            Text(
+                text = feature.label,
+                color = SonixTextSecondary,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 0.4.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongCard(song: Song, onClick: () -> Unit) {
     Column(
         Modifier
             .width(150.dp)
-            .clickable { /* playback comes later */ }
+            .clickable(onClick = onClick)
     ) {
         Artwork(song, Modifier.size(150.dp), RoundedCornerShape(8.dp))
         Text(
@@ -285,13 +687,42 @@ private fun SongCard(song: Song) {
 }
 
 @Composable
-private fun AlbumCard(album: Album) {
+private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
     Column(
         Modifier
             .width(150.dp)
-            .clickable { /* album page comes later */ }
+            .clickable(onClick = onClick)
     ) {
-        Artwork(album.cover, Modifier.size(150.dp), RoundedCornerShape(8.dp))
+        Artwork(feature.cover, Modifier.size(150.dp), RoundedCornerShape(8.dp))
+        Text(
+            text = feature.title,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Text(
+            text = "${feature.label} · ${feature.subtitle}",
+            color = SonixTextSecondary,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AlbumTile(album: Album, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick)) {
+        Artwork(
+            song = album.cover,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            shape = RoundedCornerShape(8.dp)
+        )
         Text(
             text = album.name,
             color = Color.White,
@@ -312,40 +743,114 @@ private fun AlbumCard(album: Album) {
 }
 
 @Composable
-private fun SongRow(song: Song) {
+private fun PicksTitle(hasKey: Boolean, loading: Boolean, onRefresh: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { /* playback comes later */ }
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Artwork(song, Modifier.size(52.dp), RoundedCornerShape(4.dp))
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        ) {
-            Text(
-                text = song.title,
-                color = Color.White,
-                fontSize = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = song.artist,
-                color = SonixTextSecondary,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(
-            imageVector = Icons.Filled.MoreVert,
-            contentDescription = "More",
-            tint = SonixTextSecondary
+        Text(
+            text = "Picked for you",
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
         )
+        if (hasKey) {
+            if (loading) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        color = SonixGreen,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            } else {
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Refresh picks",
+                        tint = SonixTextSecondary
+                    )
+                }
+            }
+        } else {
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+}
+
+@Composable
+private fun PicksBody(
+    state: HomeState,
+    picks: List<Feature>,
+    openFeature: (Feature) -> Unit,
+    actions: HomeActions
+) {
+    val error = state.ai.error
+    when {
+        !state.hasApiKey -> InfoCard(
+            title = "Music picked for you",
+            body = "Add your Gemini API key in Settings and Sonix will suggest songs, albums and playlists based on what you listen to.",
+            button = "Open Settings",
+            onClick = actions.onOpenSettings
+        )
+
+        picks.isEmpty() && error != null -> InfoCard(
+            title = "Couldn't get your picks",
+            body = error,
+            button = "Try again",
+            onClick = actions.onRefreshPicks
+        )
+
+        picks.isEmpty() -> HintText("Finding music you'll love…")
+
+        else -> Column {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                items(picks, key = { it.key }) { feature ->
+                    FeatureCard(feature) { openFeature(feature) }
+                }
+            }
+            if (error != null) HintText(error)
+        }
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, body: String, button: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SonixCard)
+            .padding(16.dp)
+    ) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = body,
+            color = SonixTextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        )
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SonixGreen,
+                contentColor = Color.Black
+            )
+        ) {
+            Text(button, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

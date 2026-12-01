@@ -18,13 +18,15 @@ class MusicRepository(private val context: Context) {
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_ADDED
         )
 
-        // Real music only: skips ringtones, notification sounds, very short clips
+        // Music AND audiobooks, but no ringtones / notification sounds / very short clips
         val selection =
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000"
+            "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.IS_AUDIOBOOK} != 0)" +
+                " AND ${MediaStore.Audio.Media.DURATION} >= 30000"
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
         context.contentResolver.query(collection, projection, selection, null, sortOrder)
@@ -34,6 +36,7 @@ class MusicRepository(private val context: Context) {
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
 
@@ -45,6 +48,7 @@ class MusicRepository(private val context: Context) {
                         artist = clean(cursor.getString(artistCol), "Unknown artist"),
                         album = clean(cursor.getString(albumCol), "Unknown album"),
                         albumId = cursor.getLong(albumIdCol),
+                        track = cursor.getInt(trackCol),
                         durationMs = cursor.getLong(durationCol),
                         dateAdded = cursor.getLong(addedCol),
                         uri = ContentUris.withAppendedId(collection, id)
