@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** The playlist the "+" button on Now Playing saves songs into. */
+const val LIKED_PLAYLIST_ID = "liked_songs"
+
 data class AiState(
     val loading: Boolean = false,
     val picks: AiPicks? = null,
@@ -37,14 +40,33 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = MusicRepository(app)
     private val store = AppStore(app)
 
-    private val _state = MutableStateFlow(
-        HomeState(
-            hasApiKey = store.apiKey.isNotBlank(),
-            playlists = store.loadPlaylists(),
-            liked = store.loadLiked()
-        )
-    )
+    private val _state = MutableStateFlow(initialState())
     val state: StateFlow<HomeState> = _state
+
+    private fun initialState(): HomeState {
+        var playlists = store.loadPlaylists()
+
+        // Older versions kept liked songs in a separate list. Move them into the playlist.
+        val old = store.loadLiked()
+        if (old.isNotEmpty()) {
+            if (playlists.none { it.id == LIKED_PLAYLIST_ID }) {
+                playlists = listOf(
+                    Playlist(LIKED_PLAYLIST_ID, "Liked Songs", old.toList().reversed())
+                ) + playlists
+                store.savePlaylists(playlists)
+            }
+            store.saveLiked(emptySet())
+        }
+
+        return HomeState(
+            hasApiKey = store.apiKey.isNotBlank(),
+            playlists = playlists,
+            liked = likedIds(playlists)
+        )
+    }
+
+    private fun likedIds(playlists: List<Playlist>): Set<Long> =
+        playlists.firstOrNull { it.id == LIKED_PLAYLIST_ID }?.songIds?.toSet() ?: emptySet()
 
     val apiKey: String get() = store.apiKey
     val model: String get() = store.model
@@ -79,10 +101,26 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- liked songs ----------
 
+    /**
+     * The "+" / green check on Now Playing. The first time, it creates the "Liked Songs"
+     * playlist. After that it adds the song there (newest first), or removes it.
+     */
     fun toggleLike(songId: Long) {
-        val updated = _state.value.liked.let { if (songId in it) it - songId else it + songId }
-        store.saveLiked(updated)
-        _state.update { it.copy(liked = updated) }
+        val playlists = _state.value.playlists
+        val liked = playlists.firstOrNull { it.id == LIKED_PLAYLIST_ID }
+
+        val updated = if (liked == null) {
+            listOf(Playlist(LIKED_PLAYLIST_ID, "Liked Songs", listOf(songId))) + playlists
+        } else {
+            playlists.map {
+                when {
+                    it.id != LIKED_PLAYLIST_ID -> it
+                    songId in it.songIds -> it.copy(songIds = it.songIds - songId)
+                    else -> it.copy(songIds = listOf(songId) + it.songIds)
+                }
+            }
+        }
+        updatePlaylists(updated)
     }
 
     // ---------- playlists ----------
@@ -102,7 +140,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         updatePlaylists(
             _state.value.playlists.map {
                 if (it.id == playlistId && songId !in it.songIds) {
-                    it.copy(songIds = it.songIds + songId)
+                    // Liked Songs shows the newest first, other playlists add at the end
+                    if (it.id == LIKED_PLAYLIST_ID) {
+                        it.copy(songIds = listOf(songId) + it.songIds)
+                    } else {
+                        it.copy(songIds = it.songIds + songId)
+                    }
                 } else {
                     it
                 }
@@ -127,7 +170,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun updatePlaylists(list: List<Playlist>) {
         store.savePlaylists(list)
-        _state.update { it.copy(playlists = list) }
+        _state.update { it.copy(playlists = list, liked = likedIds(list)) }
     }
 
     // ---------- settings + AI picks ----------

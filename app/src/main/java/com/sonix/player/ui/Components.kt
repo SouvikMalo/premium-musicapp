@@ -11,8 +11,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,9 +67,13 @@ fun Artwork(
 ) {
     val context = LocalContext.current
 
-    val bitmap by produceState<ImageBitmap?>(initialValue = ArtCache.get(song.id), key1 = song.id) {
-        if (value == null && !ArtCache.isMiss(song.id)) {
-            value = ArtCache.loadLimiter.withPermit {
+    // remember(song.id): every song gets a fresh state, so an Artwork that stays on screen
+    // (like the one in the mini player) never keeps showing the previous song's cover.
+    var bitmap by remember(song.id) { mutableStateOf(ArtCache.get(song.id)) }
+
+    LaunchedEffect(song.id) {
+        if (bitmap == null && !ArtCache.isMiss(song.id)) {
+            bitmap = ArtCache.loadLimiter.withPermit {
                 // If this cover already scrolled off screen, skip the work
                 ensureActive()
                 ArtCache.get(song.id) ?: withContext(Dispatchers.IO) {

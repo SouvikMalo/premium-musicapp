@@ -186,7 +186,7 @@ fun HomeScreen(
                         title = playlist.name,
                         subtitle = "${list.size} songs",
                         songs = list,
-                        playlistId = playlist.id
+                        playlistId = if (playlist.id == LIKED_PLAYLIST_ID) null else playlist.id
                     )
                 }
             )
