@@ -42,6 +42,18 @@ class AppStore(context: Context) {
         prefs.edit().putString("history", trimmed.joinToString(",")).apply()
     }
 
+    // ---------- liked songs ----------
+
+    fun loadLiked(): Set<Long> {
+        val raw = prefs.getString("liked", "") ?: ""
+        if (raw.isEmpty()) return emptySet()
+        return raw.split(',').mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
+    fun saveLiked(ids: Set<Long>) {
+        prefs.edit().putString("liked", ids.joinToString(",")).apply()
+    }
+
     // ---------- playlists ----------
 
     fun loadPlaylists(): List<Playlist> = try {

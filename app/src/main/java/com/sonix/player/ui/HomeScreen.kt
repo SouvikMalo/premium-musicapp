@@ -56,6 +56,7 @@ import com.sonix.player.data.Album
 import com.sonix.player.data.Artist
 import com.sonix.player.data.Playlist
 import com.sonix.player.data.Song
+import com.sonix.player.playback.PlaySource
 import com.sonix.player.ui.theme.SonixBackground
 import com.sonix.player.ui.theme.SonixCard
 import com.sonix.player.ui.theme.SonixGreen
@@ -64,7 +65,7 @@ import java.util.Calendar
 
 /** Everything the Home screen can ask the rest of the app to do. */
 class HomeActions(
-    val onPlay: (Song) -> Unit,
+    val onPlay: (Song, List<Song>, PlaySource) -> Unit,
     val onOpenSettings: () -> Unit,
     val onOpenDetail: (Detail) -> Unit,
     val onSongMenu: (Song) -> Unit,
@@ -191,10 +192,10 @@ fun HomeScreen(
             )
         }
     }
-    val openFeature = remember(actions, openAlbum, openPlaylist) {
-        { feature: Feature ->
+    val openFeatureIn = remember(actions, openAlbum, openPlaylist) {
+        { feature: Feature, queue: List<Song>, source: PlaySource ->
             when (feature) {
-                is Feature.OfSong -> actions.onPlay(feature.song)
+                is Feature.OfSong -> actions.onPlay(feature.song, queue, source)
                 is Feature.OfAlbum -> openAlbum(feature.album)
                 is Feature.OfPlaylist -> openPlaylist(feature.playlist)
             }
@@ -207,6 +208,13 @@ fun HomeScreen(
     val recent = remember(state.recentIds, byId) { state.recentIds.mapNotNull { byId[it] } }
     val picks = remember(state.ai.picks, albumById, byId) {
         buildPicks(state.ai.picks, albumById, byId)
+    }
+    val picksQueue = remember(picks) { picks.filterIsInstance<Feature.OfSong>().map { it.song } }
+    val openFeatured = remember(openFeatureIn, music) {
+        { feature: Feature -> openFeatureIn(feature, music, PlaySource("Home", "Featured")) }
+    }
+    val openPick = remember(openFeatureIn, picksQueue) {
+        { feature: Feature -> openFeatureIn(feature, picksQueue, PlaySource("Home", "Picked for you")) }
     }
 
     Box(Modifier.fillMaxSize().background(SonixBackground)) {
@@ -240,7 +248,7 @@ fun HomeScreen(
                 item(key = "chips") { FilterChips(filter) { filter = it } }
 
                 when (filter) {
-                    0 -> homeSections(featured, recent, picks, state, actions, openFeature)
+                    0 -> homeSections(featured, recent, picks, state, actions, openFeatured, openPick)
                     1 -> musicSection(music, actions)
                     2 -> albumsSection(albums, openAlbum)
                     3 -> audiobooksSection(audiobooks, actions)
@@ -333,10 +341,11 @@ private fun LazyListScope.homeSections(
     picks: List<Feature>,
     state: HomeState,
     actions: HomeActions,
-    openFeature: (Feature) -> Unit
+    openFeatured: (Feature) -> Unit,
+    openPick: (Feature) -> Unit
 ) {
     item(key = "t_featured") { SectionTitle("Featured") }
-    item(key = "featured") { FeaturedGrid(featured, openFeature) }
+    item(key = "featured") { FeaturedGrid(featured, openFeatured) }
 
     item(key = "t_recent") { SectionTitle("Recent") }
     item(key = "recent") {
@@ -348,7 +357,7 @@ private fun LazyListScope.homeSections(
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 items(recent, key = { it.id }) { song ->
-                    SongCard(song) { actions.onPlay(song) }
+                    SongCard(song) { actions.onPlay(song, recent, PlaySource("Home", "Recent")) }
                 }
             }
         }
@@ -361,7 +370,7 @@ private fun LazyListScope.homeSections(
             onRefresh = actions.onRefreshPicks
         )
     }
-    item(key = "picks") { PicksBody(state, picks, openFeature, actions) }
+    item(key = "picks") { PicksBody(state, picks, openPick, actions) }
 }
 
 private fun LazyListScope.musicSection(music: List<Song>, actions: HomeActions) {
@@ -374,7 +383,7 @@ private fun LazyListScope.musicSection(music: List<Song>, actions: HomeActions) 
         SongRow(
             song = song,
             subtitle = song.artist,
-            onClick = { actions.onPlay(song) },
+            onClick = { actions.onPlay(song, music, PlaySource("Your library", "Music")) },
             onMenu = { actions.onSongMenu(song) }
         )
     }
@@ -413,7 +422,7 @@ private fun LazyListScope.audiobooksSection(audiobooks: List<Song>, actions: Hom
         SongRow(
             song = song,
             subtitle = songSubtitle(song),
-            onClick = { actions.onPlay(song) },
+            onClick = { actions.onPlay(song, audiobooks, PlaySource("Your library", "AudioBooks")) },
             onMenu = { actions.onSongMenu(song) }
         )
     }

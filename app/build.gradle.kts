@@ -65,4 +65,11 @@ dependencies {
 
     // Installs Compose's precompiled "baseline profiles" so scrolling is smooth from the first launch
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+
+    // Playback: ExoPlayer inside a background service, with notification + lock screen controls
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
+
+    // Picks the dominant colour of the album art for the Now Playing gradient
+    implementation("androidx.palette:palette:1.0.0")
 }

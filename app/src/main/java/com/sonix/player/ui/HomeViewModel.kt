@@ -28,6 +28,7 @@ data class HomeState(
     val playCounts: Map<Long, Int> = emptyMap(),
     val playlists: List<Playlist> = emptyList(),
     val hasApiKey: Boolean = false,
+    val liked: Set<Long> = emptySet(),
     val ai: AiState = AiState()
 )
 
@@ -39,7 +40,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(
         HomeState(
             hasApiKey = store.apiKey.isNotBlank(),
-            playlists = store.loadPlaylists()
+            playlists = store.loadPlaylists(),
+            liked = store.loadLiked()
         )
     )
     val state: StateFlow<HomeState> = _state
@@ -73,6 +75,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 playCounts = s.playCounts + (song.id to ((s.playCounts[song.id] ?: 0) + 1))
             )
         }
+    }
+
+    // ---------- liked songs ----------
+
+    fun toggleLike(songId: Long) {
+        val updated = _state.value.liked.let { if (songId in it) it - songId else it + songId }
+        store.saveLiked(updated)
+        _state.update { it.copy(liked = updated) }
     }
 
     // ---------- playlists ----------
