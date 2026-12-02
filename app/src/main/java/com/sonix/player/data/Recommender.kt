@@ -27,7 +27,7 @@ object Recommender {
         if (music.isEmpty()) throw IllegalStateException("No music found on this device yet.")
 
         val byId = music.associateBy { it.id }
-        val albumSizes = music.groupingBy { it.albumId }.eachCount()
+        val albumSizes = music.filter { it.album.isNotBlank() }.groupingBy { it.albumId }.eachCount()
 
         // A compact, varied sample so the prompt stays small
         val top = music.filter { (counts[it.id] ?: 0) > 0 }
@@ -38,7 +38,7 @@ object Recommender {
         val random = music.shuffled().take(100)
         val candidates = (top + recent + newest + random).distinctBy { it.id }.take(240)
 
-        val candidateAlbums = candidates.groupBy { it.albumId }
+        val candidateAlbums = candidates.filter { it.album.isNotBlank() }.groupBy { it.albumId }
 
         val prompt = buildString {
             appendLine("You are the recommendation engine of a personal, offline music player.")

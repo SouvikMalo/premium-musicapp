@@ -57,13 +57,15 @@ fun SongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = subtitle,
-                color = SonixTextSecondary,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    color = SonixTextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         IconButton(onClick = onMenu) {
             Icon(
@@ -77,4 +79,8 @@ fun SongRow(
 
 /** Artist, plus the length for audiobooks ("Author · 5h 12m"). */
 fun songSubtitle(song: Song): String =
-    if (song.isAudiobook) "${song.artist} · ${formatDuration(song.durationMs)}" else song.artist
+    if (song.isAudiobook) dotted(song.artist, formatDuration(song.durationMs)) else song.artist
+
+/** Joins the non-empty parts with " · " so a missing artist never leaves a stray dot. */
+fun dotted(vararg parts: String): String =
+    parts.filter { it.isNotBlank() }.joinToString(" · ")

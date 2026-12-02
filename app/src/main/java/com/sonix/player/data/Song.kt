@@ -28,6 +28,7 @@ private val NO_SPLIT = setOf(
 /** "Pritam, Arijit Singh" -> ["Pritam", "Arijit Singh"] */
 fun splitArtists(raw: String): List<String> {
     val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return emptyList()
     if (trimmed.lowercase() in NO_SPLIT) return listOf(trimmed)
     val parts = trimmed.split(ARTIST_SEPARATOR)
         .map { it.trim() }

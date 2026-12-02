@@ -121,7 +121,9 @@ fun HomeScreen(
     val music = remember(songs) { songs.filter { !it.isAudiobook } }
     val audiobooks = remember(songs) { songs.filter { it.isAudiobook } }
     val albumSongs = remember(music) {
-        music.groupBy { it.albumId }.mapValues { (_, list) -> list.sortedBy { it.track } }
+        music.filter { it.album.isNotBlank() }
+            .groupBy { it.albumId }
+            .mapValues { (_, list) -> list.sortedBy { it.track } }
     }
     val albums = remember(albumSongs) {
         albumSongs.map { (id, list) ->
@@ -150,7 +152,7 @@ fun HomeScreen(
                 Detail(
                     kind = "Album",
                     title = album.name,
-                    subtitle = "${album.artist} · ${album.trackCount} songs",
+                    subtitle = dotted(album.artist, "${album.trackCount} songs"),
                     songs = albumSongs[album.id].orEmpty()
                 )
             )
@@ -281,6 +283,7 @@ private fun interleave(lists: List<List<Feature>>, max: Int): List<Feature> {
  * music director), show them. Otherwise it is "Various artists".
  */
 private fun albumArtist(list: List<Song>): String {
+    if (list.all { it.artists.isEmpty() }) return ""
     if (list.size == 1) return list.first().artist
     val common = list
         .map { song -> song.artists.map { it.lowercase() }.toSet() }
@@ -709,13 +712,15 @@ private fun SongCard(song: Song, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp)
         )
-        Text(
-            text = song.artist,
-            color = SonixTextSecondary,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (song.artist.isNotBlank()) {
+            Text(
+                text = song.artist,
+                color = SonixTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -737,7 +742,7 @@ private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
             modifier = Modifier.padding(top = 8.dp)
         )
         Text(
-            text = "${feature.label} · ${feature.subtitle}",
+            text = dotted(feature.label, feature.subtitle),
             color = SonixTextSecondary,
             fontSize = 12.sp,
             maxLines = 1,
@@ -766,7 +771,7 @@ private fun AlbumTile(album: Album, modifier: Modifier, onClick: () -> Unit) {
             modifier = Modifier.padding(top = 8.dp)
         )
         Text(
-            text = "${album.artist} · ${album.trackCount} songs",
+            text = dotted(album.artist, "${album.trackCount} songs"),
             color = SonixTextSecondary,
             fontSize = 12.sp,
             maxLines = 1,

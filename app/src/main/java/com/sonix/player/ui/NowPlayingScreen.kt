@@ -200,14 +200,16 @@ fun NowPlayingScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = song.artist,
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (song.artist.isNotBlank()) {
+                    Text(
+                        text = song.artist,
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             LikeButton(liked = liked, onClick = { onToggleLike(song) })
         }
@@ -398,13 +400,15 @@ fun NowPlayingScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = entry.song.artist,
-                                color = SonixTextSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (entry.song.artist.isNotBlank()) {
+                                Text(
+                                    text = entry.song.artist,
+                                    color = SonixTextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

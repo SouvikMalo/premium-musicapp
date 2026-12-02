@@ -42,6 +42,24 @@ class AppStore(context: Context) {
         prefs.edit().putString("history", trimmed.joinToString(",")).apply()
     }
 
+    // ---------- album tag checks (see MusicRepository) ----------
+
+    /** Returns (ids that have a real album tag, ids that have none). */
+    fun loadAlbumChecks(): Pair<Set<Long>, Set<Long>> = idSet("album_real") to idSet("album_none")
+
+    fun saveAlbumChecks(real: Set<Long>, none: Set<Long>) {
+        prefs.edit()
+            .putString("album_real", real.joinToString(","))
+            .putString("album_none", none.joinToString(","))
+            .apply()
+    }
+
+    private fun idSet(key: String): Set<Long> {
+        val raw = prefs.getString(key, "") ?: ""
+        if (raw.isEmpty()) return emptySet()
+        return raw.split(',').mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
     // ---------- liked songs ----------
 
     fun loadLiked(): Set<Long> {
