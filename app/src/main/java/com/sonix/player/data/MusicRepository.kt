@@ -13,6 +13,14 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+/** File information shown on the Details screen. */
+data class SongDetails(
+    val fileName: String,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val location: String
+)
+
 class MusicRepository(private val context: Context) {
 
     private val store = AppStore(context)
@@ -168,6 +176,44 @@ class MusicRepository(private val context: Context) {
                 if (canonical == song.albumId) song else song.copy(albumId = canonical)
             }
         }
+    }
+
+    /** File name, size, type and folder of one song. */
+    @Suppress("DEPRECATION")
+    suspend fun loadDetails(song: Song): SongDetails = withContext(Dispatchers.IO) {
+        var fileName = ""
+        var sizeBytes = 0L
+        var mimeType = ""
+        var relativePath = ""
+        var fullPath = ""
+
+        val projection = arrayOf(
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.RELATIVE_PATH,
+            MediaStore.Audio.Media.DATA
+        )
+        try {
+            context.contentResolver.query(song.uri, projection, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    fileName = c.getString(0).orEmpty()
+                    sizeBytes = c.getLong(1)
+                    mimeType = c.getString(2).orEmpty()
+                    relativePath = c.getString(3).orEmpty()
+                    fullPath = c.getString(4).orEmpty()
+                }
+            }
+        } catch (e: Exception) {
+            // leave the fields empty
+        }
+
+        val location = when {
+            fullPath.isNotBlank() -> fullPath.substringBeforeLast('/')
+            relativePath.isNotBlank() -> relativePath.trimEnd('/')
+            else -> ""
+        }
+        SongDetails(fileName, sizeBytes, mimeType, location)
     }
 
     /** Missing and "<unknown>" values become an empty string, so the app can simply hide them. */

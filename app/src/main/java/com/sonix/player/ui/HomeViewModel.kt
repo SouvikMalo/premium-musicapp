@@ -9,6 +9,7 @@ import com.sonix.player.data.MusicRepository
 import com.sonix.player.data.Playlist
 import com.sonix.player.data.Recommender
 import com.sonix.player.data.Song
+import com.sonix.player.data.SongDetails
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +74,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun load() {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true) }
+            // only show the big spinner the very first time
+            _state.update { it.copy(loading = it.songs.isEmpty()) }
 
             val songs = repository.loadSongs()
             val existing = songs.mapTo(HashSet()) { it.id }
@@ -86,6 +88,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             refreshPicks(force = false)
         }
+    }
+
+    suspend fun loadDetails(song: Song): SongDetails = repository.loadDetails(song)
+
+    /** After a file was deleted from the phone: clean up playlists and reload the library. */
+    fun onSongDeleted(song: Song) {
+        updatePlaylists(_state.value.playlists.map { it.copy(songIds = it.songIds - song.id) })
+        load()
     }
 
     /** Called whenever a song is tapped. Real playback gets attached here in the next step. */

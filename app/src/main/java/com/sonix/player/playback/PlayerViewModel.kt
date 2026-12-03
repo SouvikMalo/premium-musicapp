@@ -3,7 +3,9 @@ package com.sonix.player.playback
 import android.app.Application
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.util.Size
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.AndroidViewModel
@@ -60,6 +62,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var sleepAtEndOfTrack = false
     private var sleepJob: Job? = null
     private var accentJob: Job? = null
+
+    // Shuffle is done by this app (not by ExoPlayer), so "Play next" really is next.
+    private var shuffleOn = false
+    private var originalIds: List<String> = emptyList()
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state
@@ -122,13 +128,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // Keep the queue a sensible size around the tapped song
         val first = (index - 100).coerceAtLeast(0)
         val last = (index + 300).coerceAtMost(queue.size)
-        val items = queue.subList(first, last).map { it.toMediaItem() }
+        val window = queue.subList(first, last)
+        originalIds = window.map { it.id.toString() }
+
+        val ordered: List<Song>
+        val startIndex: Int
+        if (shuffleOn) {
+            ordered = listOf(start) + window.filter { it.id != start.id }.shuffled()
+            startIndex = 0
+        } else {
+            ordered = window
+            startIndex = index - first
+        }
+        val items = ordered.map { it.toMediaItem() }
 
         source = from
         _state.update { it.copy(source = from) }
 
         withController { c ->
-            c.setMediaItems(items, index - first, 0L)
+            c.setMediaItems(items, startIndex, 0L)
             c.prepare()
             c.play()
         }
@@ -179,9 +197,94 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _position.value = ms
     }
 
+    /**
+     * Shuffle mixes the songs that are still to come. Songs you queued yourself stay on top,
+     * and turning shuffle off puts the rest back in the original order.
+     */
     fun toggleShuffle() {
         val c = controller ?: return
-        c.shuffleModeEnabled = !c.shuffleModeEnabled
+        val count = c.mediaItemCount
+
+        if (count > 0) {
+            val start = firstNonQueuedIndex(c)
+            if (!shuffleOn) originalIds = (0 until count).map { c.getMediaItemAt(it).mediaId }
+
+            if (start < count) {
+                val tail = (start until count).map { c.getMediaItemAt(it) }
+                val reordered = if (!shuffleOn) {
+                    tail.shuffled()
+                } else {
+                    val position = originalIds.withIndex().associate { (i, id) -> id to i }
+                    tail.sortedBy { position[it.mediaId] ?: Int.MAX_VALUE }
+                }
+                c.replaceMediaItems(start, count, reordered)
+            }
+        }
+        shuffleOn = !shuffleOn
+        refresh()
+    }
+
+    // ---------- play next / add to queue ----------
+
+    /** Plays this song right after the current one. */
+    fun playNext(song: Song) {
+        enqueue(song, atFront = true)
+    }
+
+    /** Plays this song after the songs you already queued (or next, if you queued none). */
+    fun addToQueue(song: Song) {
+        enqueue(song, atFront = false)
+    }
+
+    private fun enqueue(song: Song, atFront: Boolean) {
+        val c = controller
+        if (c == null || c.mediaItemCount == 0) {
+            // nothing is playing yet: just start this song
+            playQueue(listOf(song), song, PlaySource("Your library", ""))
+            return
+        }
+        val current = c.currentMediaItemIndex
+        val count = c.mediaItemCount
+
+        // the end of the block of songs queued by the user, directly after the current song
+        var blockEnd = current
+        while (blockEnd + 1 < count && isUserAdded(c.getMediaItemAt(blockEnd + 1))) blockEnd++
+
+        // if the song is already waiting in the queue, it jumps to the new spot
+        val id = song.id.toString()
+        val existing = (current + 1 until count).firstOrNull { c.getMediaItemAt(it).mediaId == id }
+        if (existing != null) {
+            c.removeMediaItem(existing)
+            if (existing <= blockEnd) blockEnd--
+        }
+
+        val insertAt = if (atFront) current + 1 else blockEnd + 1
+        c.addMediaItem(insertAt, song.toMediaItem(userAdded = true))
+
+        Toast.makeText(
+            context,
+            if (atFront) "Will play next" else "Added to queue",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    /** Used after a file is deleted from the phone. */
+    fun removeSongFromQueue(songId: Long) {
+        val c = controller ?: return
+        val target = songId.toString()
+        for (i in c.mediaItemCount - 1 downTo 0) {
+            if (c.getMediaItemAt(i).mediaId == target) c.removeMediaItem(i)
+        }
+    }
+
+    private fun isUserAdded(item: MediaItem): Boolean =
+        item.mediaMetadata.extras?.getBoolean(EXTRA_USER_ADDED, false) == true
+
+    /** First index after the current song and the songs the user queued. */
+    private fun firstNonQueuedIndex(c: MediaController): Int {
+        var end = c.currentMediaItemIndex
+        while (end + 1 < c.mediaItemCount && isUserAdded(c.getMediaItemAt(end + 1))) end++
+        return end + 1
     }
 
     // ---------- sleep timer ----------
@@ -218,7 +321,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (c != null) block(c) else pending = block
     }
 
-    private fun Song.toMediaItem(): MediaItem =
+    private fun Song.toMediaItem(userAdded: Boolean = false): MediaItem =
         MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(uri)
@@ -228,6 +331,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     .setArtist(artist)
                     .setAlbumTitle(album)
                     .setArtworkUri(uri)
+                    .setExtras(Bundle().apply { putBoolean(EXTRA_USER_ADDED, userAdded) })
                     .build()
             )
             .build()
@@ -248,7 +352,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 song = song,
                 isPlaying = playing,
                 durationMs = duration,
-                shuffle = c.shuffleModeEnabled,
+                shuffle = shuffleOn,
                 hasNext = c.hasNextMediaItem(),
                 hasPrevious = c.hasPreviousMediaItem(),
                 source = source
@@ -325,5 +429,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val SLEEP_END_OF_TRACK = "End of track"
+        private const val EXTRA_USER_ADDED = "sonix_user_added"
     }
 }

@@ -282,7 +282,7 @@ private fun interleave(lists: List<List<Feature>>, max: Int): List<Feature> {
  * The artist shown under an album. If one or more artists are on EVERY track (like the
  * music director), show them. Otherwise it is "Various artists".
  */
-private fun albumArtist(list: List<Song>): String {
+fun albumArtist(list: List<Song>): String {
     if (list.all { it.artists.isEmpty() }) return ""
     if (list.size == 1) return list.first().artist
     val common = list

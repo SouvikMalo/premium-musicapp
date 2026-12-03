@@ -1,11 +1,15 @@
 package com.sonix.player.ui
 
 import android.Manifest
+import android.app.Activity
+import android.app.RecoverableSecurityException
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -77,7 +81,11 @@ fun SonixApp() {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Detail?>(null) }
-    var menuSong by remember { mutableStateOf<Song?>(null) }
+    var menuSong by remember { mutableStateOf<Song?>(null) }          // "Add to playlist" dialog
+    var optionsSong by remember { mutableStateOf<Song?>(null) }       // the 3-dot menu
+    var detailsSong by remember { mutableStateOf<Song?>(null) }
+    var deleteSong by remember { mutableStateOf<Song?>(null) }        // waiting for "are you sure?"
+    var pendingDelete by remember { mutableStateOf<Song?>(null) }     // waiting for Android's own dialog
     var showCreate by remember { mutableStateOf(false) }
     var pendingSong by remember { mutableStateOf<Song?>(null) }
 
@@ -126,6 +134,50 @@ fun SonixApp() {
         player.onSongStarted = { song -> viewModel.recordPlay(song) }
     }
 
+    // ---------- delete from device ----------
+    val finishDelete: (Song) -> Unit = { song ->
+        player.removeSongFromQueue(song.id)
+        viewModel.onSongDeleted(song)
+        Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
+    }
+
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val song = pendingDelete
+        pendingDelete = null
+        if (song != null && result.resultCode == Activity.RESULT_OK) {
+            if (Build.VERSION.SDK_INT < 30) {
+                // Android 10: permission was just granted, now do the delete
+                try {
+                    context.contentResolver.delete(song.uri, null, null)
+                } catch (e: Exception) {
+                    // handled below by the song still being in the library
+                }
+            }
+            finishDelete(song)
+        }
+    }
+
+    val requestDelete: (Song) -> Unit = { song ->
+        pendingDelete = song
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val request = MediaStore.createDeleteRequest(context.contentResolver, listOf(song.uri))
+                deleteLauncher.launch(IntentSenderRequest.Builder(request).build())
+            } else {
+                val rows = context.contentResolver.delete(song.uri, null, null)
+                pendingDelete = null
+                if (rows > 0) finishDelete(song)
+            }
+        } catch (e: RecoverableSecurityException) {
+            deleteLauncher.launch(IntentSenderRequest.Builder(e.userAction.actionIntent).build())
+        } catch (e: Exception) {
+            pendingDelete = null
+            Toast.makeText(context, "Couldn't delete this file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // Back button: first closes Now Playing, then Settings / an album page
     BackHandler(enabled = showSettings || detail != null) {
         if (showSettings) showSettings = false else detail = null
@@ -137,7 +189,7 @@ fun SonixApp() {
             onPlay = { song, queue, source -> player.playQueue(queue, song, source) },
             onOpenSettings = { showSettings = true },
             onOpenDetail = { d -> detail = d },
-            onSongMenu = { song -> menuSong = song },
+            onSongMenu = { song -> optionsSong = song },
             onCreatePlaylist = {
                 pendingSong = null
                 showCreate = true
@@ -202,7 +254,7 @@ fun SonixApp() {
                                 PlaySource(currentDetail.kind, currentDetail.title)
                             )
                         },
-                        onSongMenu = { song -> menuSong = song },
+                        onSongMenu = { song -> optionsSong = song },
                         onDeletePlaylist = { id ->
                             viewModel.deletePlaylist(id)
                             detail = null
@@ -243,11 +295,78 @@ fun SonixApp() {
                     player = player,
                     liked = songId != null && songId in state.liked,
                     onToggleLike = { song -> viewModel.toggleLike(song.id) },
-                    onMenu = { song -> menuSong = song },
+                    onMenu = { song -> optionsSong = song },
                     onClose = { showNowPlaying = false }
                 )
             }
         }
+    }
+
+    optionsSong?.let { song ->
+        SongOptionsSheet(
+            song = song,
+            onDismiss = { optionsSong = null },
+            onPlayNext = {
+                player.playNext(song)
+                optionsSong = null
+            },
+            onAddToQueue = {
+                player.addToQueue(song)
+                optionsSong = null
+            },
+            onAddToPlaylist = {
+                menuSong = song
+                optionsSong = null
+            },
+            onDetails = {
+                detailsSong = song
+                optionsSong = null
+            },
+            onDelete = {
+                deleteSong = song
+                optionsSong = null
+            },
+            // only for songs that really have an album
+            onGoToAlbum = if (song.album.isNotBlank()) {
+                {
+                    val albumSongs = state.songs
+                        .filter { it.album.isNotBlank() && it.albumId == song.albumId }
+                        .sortedBy { it.track }
+                    if (albumSongs.isNotEmpty()) {
+                        detail = Detail(
+                            kind = "Album",
+                            title = song.album,
+                            subtitle = dotted(albumArtist(albumSongs), "${albumSongs.size} songs"),
+                            songs = albumSongs
+                        )
+                        showSettings = false
+                        showNowPlaying = false
+                    }
+                    optionsSong = null
+                }
+            } else {
+                null
+            }
+        )
+    }
+
+    detailsSong?.let { song ->
+        SongDetailsDialog(
+            song = song,
+            load = { viewModel.loadDetails(it) },
+            onDismiss = { detailsSong = null }
+        )
+    }
+
+    deleteSong?.let { song ->
+        DeleteConfirmDialog(
+            song = song,
+            onConfirm = {
+                deleteSong = null
+                requestDelete(song)
+            },
+            onDismiss = { deleteSong = null }
+        )
     }
 
     menuSong?.let { song ->
