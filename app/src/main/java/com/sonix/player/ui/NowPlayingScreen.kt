@@ -1,9 +1,7 @@
 package com.sonix.player.ui
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
-import android.provider.Settings
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -44,7 +42,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
@@ -102,6 +99,7 @@ fun NowPlayingScreen(
     val state by player.state.collectAsState()
     val song = state.song ?: return
     val context = LocalContext.current
+    val audioRoute = rememberAudioRoute()
 
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
@@ -300,23 +298,8 @@ fun NowPlayingScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = {
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    } catch (e: ActivityNotFoundException) {
-                        // no settings screen to open
-                    }
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Devices,
-                    contentDescription = "Devices",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(Modifier.weight(1f))
+            // Shows where the sound goes (phone / Bluetooth device / wired). Not a button.
+            AudioRouteIndicator(route = audioRoute, modifier = Modifier.weight(1f))
             IconButton(
                 onClick = {
                     val send = Intent(Intent.ACTION_SEND).apply {
