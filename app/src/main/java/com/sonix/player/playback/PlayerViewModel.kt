@@ -17,12 +17,18 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.palette.graphics.Palette
+import com.sonix.player.data.LyricsReader
+import com.sonix.player.data.Lyrics
 import com.sonix.player.data.Song
+import com.sonix.player.data.lineIndexAt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -40,7 +46,8 @@ data class PlayerUiState(
     val hasPrevious: Boolean = false,
     val source: PlaySource = PlaySource("Your library", ""),
     val accent: Int? = null,
-    val sleepLabel: String? = null
+    val sleepLabel: String? = null,
+    val lyrics: Lyrics? = null
 )
 
 data class QueueEntry(val index: Int, val song: Song)
@@ -62,6 +69,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var sleepAtEndOfTrack = false
     private var sleepJob: Job? = null
     private var accentJob: Job? = null
+    private var lyricsJob: Job? = null
 
     // Shuffle is done by this app (not by ExoPlayer), so "Play next" really is next.
     private var shuffleOn = false
@@ -355,12 +363,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 shuffle = shuffleOn,
                 hasNext = c.hasNextMediaItem(),
                 hasPrevious = c.hasPreviousMediaItem(),
-                source = source
+                source = source,
+                // lyrics belong to one song: clear them when the song changes
+                lyrics = if (song?.id == previousSongId) it.lyrics else null
             )
         }
         _position.value = c.currentPosition.coerceAtLeast(0L)
 
-        if (song != null && song.id != previousSongId) loadAccent(song)
+        if (song != null && song.id != previousSongId) {
+            loadAccent(song)
+            loadLyrics(song)
+        }
 
         if (playing && song != null && song.id != lastStartedId) {
             lastStartedId = song.id
@@ -379,6 +392,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Reads the lyrics stored inside the song file (if there are any). */
+    private fun loadLyrics(song: Song) {
+        lyricsJob?.cancel()
+        lyricsJob = viewModelScope.launch {
+            val lyrics = LyricsReader.read(context, song.uri)
+            _state.update { if (it.song?.id == song.id) it.copy(lyrics = lyrics) else it }
+        }
+    }
+
+    /** Which lyric line is being sung. Only emits when the line changes. */
+    fun lineIndexFlow(lyrics: Lyrics): Flow<Int> =
+        position.map { lineIndexAt(lyrics, it) }.distinctUntilChanged()
 
     /** The colour of the artwork, used for the gradient background. */
     private fun loadAccent(song: Song) {

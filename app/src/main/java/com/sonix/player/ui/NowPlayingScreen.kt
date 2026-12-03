@@ -3,8 +3,12 @@ package com.sonix.player.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +18,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,8 +33,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
@@ -103,18 +110,38 @@ fun NowPlayingScreen(
 
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+
+    // Back closes the lyrics screen first
+    BackHandler(enabled = showLyrics) { showLyrics = false }
 
     val accent = state.accent ?: DEFAULT_ACCENT
     val colors = remember(accent) { gradientFor(accent) }
     val top by animateColorAsState(colors.first, tween(700), label = "npTop")
     val bottom by animateColorAsState(colors.second, tween(700), label = "npBottom")
 
-    Column(
+    val lyrics = state.lyrics
+    // With lyrics the player part is a little shorter, so the lyrics card peeks in at the bottom
+    val peek = if (lyrics != null) 140.dp else 0.dp
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(top, bottom)))
+    ) {
+    val screenHeight = maxHeight
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(screenHeight - peek)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .then(if (lyrics == null) Modifier.navigationBarsPadding() else Modifier)
             .padding(horizontal = 20.dp)
     ) {
         // ---------- top bar ----------
@@ -181,7 +208,11 @@ fun NowPlayingScreen(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        if (lyrics != null && lyrics.synced) {
+            CurrentLyricLine(player = player, lyrics = lyrics)
+        } else {
+            Spacer(Modifier.height(16.dp))
+        }
 
         // ---------- title, artist, like ----------
         Row(
@@ -328,6 +359,34 @@ fun NowPlayingScreen(
         }
     }
 
+    if (lyrics != null) {
+        LyricsPreviewCard(
+            player = player,
+            lyrics = lyrics,
+            accent = accent,
+            onShow = { showLyrics = true }
+        )
+        Spacer(Modifier.navigationBarsPadding().height(24.dp))
+    }
+    }
+
+    AnimatedVisibility(
+        visible = showLyrics && lyrics != null,
+        enter = slideInVertically(animationSpec = tween(300), initialOffsetY = { it }),
+        exit = slideOutVertically(animationSpec = tween(300), targetOffsetY = { it })
+    ) {
+        if (lyrics != null) {
+            LyricsScreen(
+                player = player,
+                state = state,
+                lyrics = lyrics,
+                onClose = { showLyrics = false },
+                onMenu = onMenu
+            )
+        }
+    }
+    }
+
     if (showSleep) {
         SleepTimerDialog(
             selected = state.sleepLabel,
@@ -440,7 +499,7 @@ private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
 
 /** Seek bar + the two time labels. Reads the position here so the rest of the screen stays still. */
 @Composable
-private fun ProgressSection(player: PlayerViewModel, durationMs: Long) {
+fun ProgressSection(player: PlayerViewModel, durationMs: Long) {
     val position by player.position.collectAsState()
     var dragFraction by remember { mutableStateOf<Float?>(null) }
 
