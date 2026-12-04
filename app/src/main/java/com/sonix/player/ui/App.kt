@@ -12,6 +12,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -20,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -35,11 +46,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +70,7 @@ import com.sonix.player.playback.PlaySource
 import com.sonix.player.playback.PlayerViewModel
 import com.sonix.player.ui.theme.SonixBackground
 import com.sonix.player.ui.theme.SonixTextSecondary
+import kotlinx.coroutines.launch
 
 private data class Tab(
     val label: String,
@@ -69,6 +84,12 @@ private val tabs = listOf(
     Tab("Your Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)
 )
 
+// Pages (album, artist, playlist, settings) glide in from the right and fade
+private val pageEnter: EnterTransition =
+    slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(260))
+private val pageExit: ExitTransition =
+    slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(220))
+
 @Composable
 fun SonixApp() {
     val context = LocalContext.current
@@ -81,6 +102,14 @@ fun SonixApp() {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Detail?>(null) }
+    // kept so the page can still be drawn while it slides away
+    var lastDetail by remember { mutableStateOf<Detail?>(null, referentialEqualityPolicy()) }
+    SideEffect { if (detail != null) lastDetail = detail }
+
+    // Home keeps its filter and scroll position while other pages are open
+    var homeFilter by rememberSaveable { mutableIntStateOf(0) }
+    val homeListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var menuSong by remember { mutableStateOf<Song?>(null) }          // "Add to playlist" dialog
     var optionsSong by remember { mutableStateOf<Song?>(null) }       // the 3-dot menu
     var detailsSong by remember { mutableStateOf<Song?>(null) }
@@ -203,7 +232,13 @@ fun SonixApp() {
             containerColor = SonixBackground,
             bottomBar = {
                 Column {
-                    MiniPlayer(player = player, onOpen = { showNowPlaying = true })
+                    AnimatedVisibility(
+                        visible = playerState.song != null,
+                        enter = expandVertically(tween(300)) + fadeIn(tween(300)),
+                        exit = shrinkVertically(tween(250)) + fadeOut(tween(200))
+                    ) {
+                        MiniPlayer(player = player, onOpen = { showNowPlaying = true })
+                    }
                     NavigationBar(containerColor = Color.Black.copy(alpha = 0.92f)) {
                         tabs.forEachIndexed { index, tab ->
                             val selected = index == selectedTab && !showSettings && detail == null
@@ -235,45 +270,85 @@ fun SonixApp() {
             }
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-                val currentDetail = detail
-                when {
-                    showSettings -> SettingsScreen(
-                        initialKey = viewModel.apiKey,
-                        initialModel = viewModel.model,
-                        onSave = { key, model -> viewModel.saveSettings(key, model) },
-                        onBack = { showSettings = false }
-                    )
+                // the tab pages fade into each other
+                Crossfade(
+                    targetState = selectedTab,
+                    animationSpec = tween(220),
+                    label = "tabs"
+                ) { tab ->
+                    when (tab) {
+                        0 -> HomeScreen(
+                            state = state,
+                            permissionGranted = granted,
+                            onRequestPermission = { launcher.launch(permission) },
+                            actions = actions,
+                            filter = homeFilter,
+                            onFilterChange = { filter ->
+                                homeFilter = filter
+                                scope.launch { homeListState.scrollToItem(0) }
+                            },
+                            listState = homeListState
+                        )
 
-                    currentDetail != null -> DetailScreen(
-                        detail = currentDetail,
-                        onBack = { detail = null },
-                        onPlay = { song ->
-                            player.playQueue(
-                                currentDetail.songs,
-                                song,
-                                PlaySource(currentDetail.kind, currentDetail.title)
+                        1 -> Placeholder("Search")
+                        else -> Placeholder("Your Library")
+                    }
+                }
+
+                // album / artist / playlist pages slide in over the page below
+                val shownDetail = detail ?: lastDetail
+                AnimatedVisibility(
+                    visible = detail != null,
+                    enter = pageEnter,
+                    exit = pageExit
+                ) {
+                    if (shownDetail != null) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) { detectTapGestures { } }
+                        ) {
+                            DetailScreen(
+                                detail = shownDetail,
+                                onBack = { detail = null },
+                                onPlay = { song ->
+                                    player.playQueue(
+                                        shownDetail.songs,
+                                        song,
+                                        PlaySource(shownDetail.kind, shownDetail.title)
+                                    )
+                                },
+                                onSongMenu = { song -> optionsSong = song },
+                                onDeletePlaylist = { id ->
+                                    viewModel.deletePlaylist(id)
+                                    detail = null
+                                },
+                                onSaveAiPlaylist = { playlist ->
+                                    viewModel.saveAiPlaylist(playlist)
+                                    Toast.makeText(context, "Saved to your playlists", Toast.LENGTH_SHORT).show()
+                                }
                             )
-                        },
-                        onSongMenu = { song -> optionsSong = song },
-                        onDeletePlaylist = { id ->
-                            viewModel.deletePlaylist(id)
-                            detail = null
-                        },
-                        onSaveAiPlaylist = { playlist ->
-                            viewModel.saveAiPlaylist(playlist)
-                            Toast.makeText(context, "Saved to your playlists", Toast.LENGTH_SHORT).show()
                         }
-                    )
+                    }
+                }
 
-                    selectedTab == 0 -> HomeScreen(
-                        state = state,
-                        permissionGranted = granted,
-                        onRequestPermission = { launcher.launch(permission) },
-                        actions = actions
-                    )
-
-                    selectedTab == 1 -> Placeholder("Search")
-                    else -> Placeholder("Your Library")
+                AnimatedVisibility(
+                    visible = showSettings,
+                    enter = pageEnter,
+                    exit = pageExit
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) { detectTapGestures { } }
+                    ) {
+                        SettingsScreen(
+                            initialKey = viewModel.apiKey,
+                            initialModel = viewModel.model,
+                            onSave = { key, model -> viewModel.saveSettings(key, model) },
+                            onBack = { showSettings = false }
+                        )
+                    }
                 }
             }
         }
@@ -281,8 +356,14 @@ fun SonixApp() {
         // The full-screen player slides up over everything
         AnimatedVisibility(
             visible = showNowPlaying && playerState.song != null,
-            enter = slideInVertically(animationSpec = tween(300), initialOffsetY = { it }),
-            exit = slideOutVertically(animationSpec = tween(300), targetOffsetY = { it })
+            enter = slideInVertically(
+                animationSpec = tween(380, easing = FastOutSlowInEasing),
+                initialOffsetY = { it }
+            ) + fadeIn(tween(220)),
+            exit = slideOutVertically(
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                targetOffsetY = { it }
+            ) + fadeOut(tween(260))
         ) {
             val songId = playerState.song?.id
             Box(

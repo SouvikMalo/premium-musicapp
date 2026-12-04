@@ -2,6 +2,8 @@ package com.sonix.player.ui
 
 import android.util.LruCache
 import android.util.Size
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -92,6 +95,13 @@ fun Artwork(
         }
     }
 
+    // covers fade in when they finish loading (no fade when they come straight from the cache)
+    val artAlpha by animateFloatAsState(
+        targetValue = if (bitmap != null) 1f else 0f,
+        animationSpec = tween(250),
+        label = "artAlpha"
+    )
+
     val (c1, c2) = placeholderPalette[
         Math.floorMod(song.albumId, placeholderPalette.size.toLong()).toInt()
     ]
@@ -107,7 +117,9 @@ fun Artwork(
             Image(
                 bitmap = art,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = artAlpha },
                 contentScale = ContentScale.Crop
             )
         } else {

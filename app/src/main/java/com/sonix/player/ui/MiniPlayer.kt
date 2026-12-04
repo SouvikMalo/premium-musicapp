@@ -1,6 +1,8 @@
 package com.sonix.player.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,9 +61,9 @@ fun MiniPlayer(player: PlayerViewModel, onOpen: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
+            .pressClickable(pressedScale = 0.98f, onClick = onOpen)
             .clip(RoundedCornerShape(8.dp))
             .background(miniColor)
-            .clickable(onClick = onOpen)
     ) {
         Row(
             modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
@@ -94,12 +96,7 @@ fun MiniPlayer(player: PlayerViewModel, onOpen: () -> Unit) {
                 }
             }
             IconButton(onClick = player::togglePlay) {
-                Icon(
-                    imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                    tint = Color.White,
-                    modifier = Modifier.size(30.dp)
-                )
+                PlayPauseIcon(isPlaying = state.isPlaying, tint = Color.White, size = 30.dp)
             }
         }
         MiniProgress(
@@ -116,7 +113,9 @@ fun MiniPlayer(player: PlayerViewModel, onOpen: () -> Unit) {
 @Composable
 private fun MiniProgress(player: PlayerViewModel, durationMs: Long, modifier: Modifier) {
     val position by player.position.collectAsState()
-    val fraction = if (durationMs > 0) (position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val target = if (durationMs > 0) (position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    // glides instead of jumping 4 times a second
+    val fraction by animateFloatAsState(target, tween(260, easing = LinearEasing), label = "miniProgress")
 
     Box(
         modifier = modifier

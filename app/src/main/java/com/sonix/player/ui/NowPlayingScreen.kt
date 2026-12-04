@@ -4,9 +4,21 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -77,6 +89,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -257,24 +270,46 @@ fun NowPlayingScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = player::toggleShuffle, modifier = Modifier.size(48.dp)) {
+                val shuffleTint by animateColorAsState(
+                    targetValue = if (state.shuffle) SonixGreen else Color.White,
+                    animationSpec = tween(220),
+                    label = "shuffleTint"
+                )
+                val dotScale by animateFloatAsState(
+                    targetValue = if (state.shuffle) 1f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "shuffleDot"
+                )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         imageVector = Icons.Filled.Shuffle,
                         contentDescription = "Shuffle",
-                        tint = if (state.shuffle) SonixGreen else Color.White,
+                        tint = shuffleTint,
                         modifier = Modifier.size(24.dp)
                     )
                     Box(
                         Modifier
                             .padding(top = 3.dp)
                             .size(4.dp)
+                            .graphicsLayer {
+                                scaleX = dotScale
+                                scaleY = dotScale
+                            }
                             .clip(CircleShape)
-                            .background(if (state.shuffle) SonixGreen else Color.Transparent)
+                            .background(SonixGreen)
                     )
                 }
             }
 
-            IconButton(onClick = player::previous, modifier = Modifier.size(56.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .pressClickable(pressedScale = 0.8f, onClick = player::previous),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = Icons.Filled.SkipPrevious,
                     contentDescription = "Previous",
@@ -287,21 +322,21 @@ fun NowPlayingScreen(
 
             Box(
                 modifier = Modifier
+                    .pressClickable(pressedScale = 0.9f, onClick = player::togglePlay)
                     .size(66.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
-                    .clickable(onClick = player::togglePlay),
+                    .background(Color.White),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                    tint = Color.Black,
-                    modifier = Modifier.size(38.dp)
-                )
+                PlayPauseIcon(isPlaying = state.isPlaying, tint = Color.Black, size = 38.dp)
             }
 
-            IconButton(onClick = player::next, modifier = Modifier.size(56.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .pressClickable(pressedScale = 0.8f, onClick = player::next),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
                     contentDescription = "Next",
@@ -464,34 +499,51 @@ fun NowPlayingScreen(
 @Composable
 private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
-        if (liked) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(SonixGreen),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = "Remove from Liked Songs",
-                    tint = Color.Black,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .border(1.5.dp, Color.White.copy(alpha = 0.8f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "Add to Liked Songs",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
+        AnimatedContent(
+            targetState = liked,
+            transitionSpec = {
+                (scaleIn(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    initialScale = 0.4f
+                ) + fadeIn(tween(120)))
+                    .togetherWith(
+                        scaleOut(animationSpec = tween(100), targetScale = 0.6f) + fadeOut(tween(100))
+                    )
+            },
+            label = "like"
+        ) { isLiked ->
+            if (isLiked) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(SonixGreen),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Remove from Liked Songs",
+                        tint = Color.Black,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.8f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "Add to Liked Songs",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }
@@ -505,7 +557,18 @@ fun ProgressSection(player: PlayerViewModel, durationMs: Long) {
 
     val duration = durationMs.coerceAtLeast(1L)
     val drag = dragFraction
-    val fraction = drag ?: (position.toFloat() / duration).coerceIn(0f, 1f)
+    // the bar glides smoothly instead of jumping 4 times a second
+    val playedFraction by animateFloatAsState(
+        targetValue = (position.toFloat() / duration).coerceIn(0f, 1f),
+        animationSpec = tween(260, easing = LinearEasing),
+        label = "seekFraction"
+    )
+    val fraction = drag ?: playedFraction
+    val thumbRadius by animateDpAsState(
+        targetValue = if (drag != null) 9.dp else 6.dp,
+        animationSpec = tween(150),
+        label = "seekThumb"
+    )
     val shownMs = if (drag != null) (drag * duration).toLong() else position
 
     Column(Modifier.fillMaxWidth()) {
@@ -554,7 +617,7 @@ fun ProgressSection(player: PlayerViewModel, durationMs: Long) {
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = 6.dp.toPx(),
+                    radius = thumbRadius.toPx(),
                     center = Offset(size.width * fraction, centerY)
                 )
             }
@@ -619,21 +682,29 @@ private fun LargeArtwork(song: Song, modifier: Modifier) {
             .background(Brush.linearGradient(listOf(Color(0xFF3C3C3C), Color(0xFF1E1E1E)))),
         contentAlignment = Alignment.Center
     ) {
-        val art = shown
-        if (art != null) {
-            Image(
-                bitmap = art,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Filled.MusicNote,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.size(80.dp)
-            )
+        Crossfade(
+            targetState = shown,
+            modifier = Modifier.fillMaxSize(),
+            animationSpec = tween(400),
+            label = "nowPlayingArt"
+        ) { art ->
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.size(80.dp)
+                    )
+                }
+            }
         }
     }
 }

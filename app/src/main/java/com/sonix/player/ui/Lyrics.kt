@@ -1,7 +1,13 @@
 package com.sonix.player.ui
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -94,16 +100,26 @@ fun CurrentLyricLine(player: PlayerViewModel, lyrics: Lyrics) {
             .height(56.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        if (index >= 0) {
-            Text(
-                text = lyrics.lines[index].text,
-                color = Color.White,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+        // each new line slides up into place while the old one fades away
+        AnimatedContent(
+            targetState = index,
+            transitionSpec = {
+                (slideInVertically(tween(300)) { it / 2 } + fadeIn(tween(300)))
+                    .togetherWith(slideOutVertically(tween(200)) { -it / 2 } + fadeOut(tween(200)))
+            },
+            label = "currentLyric"
+        ) { i ->
+            if (i >= 0 && i < lyrics.lines.size) {
+                Text(
+                    text = lyrics.lines[i].text,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -153,9 +169,9 @@ fun LyricsPreviewCard(
         Spacer(Modifier.height(16.dp))
         Box(
             modifier = Modifier
+                .pressClickable(pressedScale = 0.94f, onClick = onShow)
                 .clip(RoundedCornerShape(50))
                 .background(Color.White)
-                .clickable(onClick = onShow)
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Text(
@@ -268,11 +284,13 @@ fun LyricsScreen(
                 if (line.text.isBlank()) {
                     Spacer(Modifier.height(18.dp))
                 } else {
-                    val color = when {
+                    val targetColor = when {
                         !lyrics.synced -> palette.text.copy(alpha = 0.92f)
                         i == index -> palette.text
                         else -> palette.text.copy(alpha = 0.5f)
                     }
+                    // the line being sung lights up smoothly, the old one fades back
+                    val color by animateColorAsState(targetColor, tween(300), label = "lyricLine")
                     Text(
                         text = line.text,
                         color = color,
@@ -333,18 +351,13 @@ fun LyricsScreen(
             ) {
                 Box(
                     modifier = Modifier
+                        .pressClickable(pressedScale = 0.9f, onClick = player::togglePlay)
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
-                        .clickable(onClick = player::togglePlay),
+                        .background(Color.White),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play",
-                        tint = Color.Black,
-                        modifier = Modifier.size(40.dp)
-                    )
+                    PlayPauseIcon(isPlaying = state.isPlaying, tint = Color.Black, size = 40.dp)
                 }
             }
             Spacer(Modifier.height(16.dp))

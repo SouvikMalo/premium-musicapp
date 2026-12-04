@@ -1,5 +1,7 @@
 package com.sonix.player.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -112,9 +115,11 @@ fun HomeScreen(
     state: HomeState,
     permissionGranted: Boolean,
     onRequestPermission: () -> Unit,
-    actions: HomeActions
+    actions: HomeActions,
+    filter: Int,
+    onFilterChange: (Int) -> Unit,
+    listState: LazyListState
 ) {
-    var filter by rememberSaveable { mutableIntStateOf(0) }
 
     val songs = state.songs
     val byId = remember(songs) { songs.associateBy { it.id } }
@@ -245,9 +250,9 @@ fun HomeScreen(
                 )
             }
 
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item(key = "header") { Header(actions.onOpenSettings) }
-                item(key = "chips") { FilterChips(filter) { filter = it } }
+                item(key = "chips") { FilterChips(filter, onFilterChange) }
 
                 when (filter) {
                     0 -> homeSections(featured, recent, picks, state, actions, openFeatured, openPick)
@@ -347,11 +352,11 @@ private fun LazyListScope.homeSections(
     openFeatured: (Feature) -> Unit,
     openPick: (Feature) -> Unit
 ) {
-    item(key = "t_featured") { SectionTitle("Featured") }
-    item(key = "featured") { FeaturedGrid(featured, openFeatured) }
+    animatedItem(key = "t_featured") { SectionTitle("Featured") }
+    animatedItem(key = "featured") { FeaturedGrid(featured, openFeatured) }
 
-    item(key = "t_recent") { SectionTitle("Recent") }
-    item(key = "recent") {
+    animatedItem(key = "t_recent") { SectionTitle("Recent") }
+    animatedItem(key = "recent") {
         if (recent.isEmpty()) {
             HintText("Songs you play will show up here.")
         } else {
@@ -359,30 +364,30 @@ private fun LazyListScope.homeSections(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(recent, key = { it.id }) { song ->
+                animatedItems(recent, key = { it.id }) { song ->
                     SongCard(song) { actions.onPlay(song, recent, PlaySource("Home", "Recent")) }
                 }
             }
         }
     }
 
-    item(key = "t_picks") {
+    animatedItem(key = "t_picks") {
         PicksTitle(
             hasKey = state.hasApiKey,
             loading = state.ai.loading,
             onRefresh = actions.onRefreshPicks
         )
     }
-    item(key = "picks") { PicksBody(state, picks, openPick, actions) }
+    animatedItem(key = "picks") { PicksBody(state, picks, openPick, actions) }
 }
 
 private fun LazyListScope.musicSection(music: List<Song>, actions: HomeActions) {
     if (music.isEmpty()) {
-        item(key = "music_empty") { HintText("No music found. Tracks shorter than 20 minutes show up here.") }
+        animatedItem(key = "music_empty") { HintText("No music found. Tracks shorter than 20 minutes show up here.") }
         return
     }
-    item(key = "music_top") { Spacer(Modifier.height(16.dp)) }
-    items(music, key = { it.id }) { song ->
+    animatedItem(key = "music_top") { Spacer(Modifier.height(16.dp)) }
+    animatedItems(music, key = { it.id }) { song ->
         SongRow(
             song = song,
             subtitle = song.artist,
@@ -394,11 +399,11 @@ private fun LazyListScope.musicSection(music: List<Song>, actions: HomeActions) 
 
 private fun LazyListScope.albumsSection(albums: List<Album>, onOpen: (Album) -> Unit) {
     if (albums.isEmpty()) {
-        item(key = "albums_empty") { HintText("No albums found yet.") }
+        animatedItem(key = "albums_empty") { HintText("No albums found yet.") }
         return
     }
-    item(key = "albums_top") { Spacer(Modifier.height(12.dp)) }
-    items(albums.chunked(2), key = { "al${it.first().id}" }) { pair ->
+    animatedItem(key = "albums_top") { Spacer(Modifier.height(12.dp)) }
+    animatedItems(albums.chunked(2), key = { "al${it.first().id}" }) { pair ->
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -415,13 +420,13 @@ private fun LazyListScope.albumsSection(albums: List<Album>, onOpen: (Album) -> 
 
 private fun LazyListScope.audiobooksSection(audiobooks: List<Song>, actions: HomeActions) {
     if (audiobooks.isEmpty()) {
-        item(key = "books_empty") {
+        animatedItem(key = "books_empty") {
             HintText("No audiobooks found. Tracks longer than 20 minutes show up here.")
         }
         return
     }
-    item(key = "books_top") { Spacer(Modifier.height(16.dp)) }
-    items(audiobooks, key = { it.id }) { song ->
+    animatedItem(key = "books_top") { Spacer(Modifier.height(16.dp)) }
+    animatedItems(audiobooks, key = { it.id }) { song ->
         SongRow(
             song = song,
             subtitle = songSubtitle(song),
@@ -433,11 +438,11 @@ private fun LazyListScope.audiobooksSection(audiobooks: List<Song>, actions: Hom
 
 private fun LazyListScope.artistsSection(artists: List<Artist>, onOpen: (Artist) -> Unit) {
     if (artists.isEmpty()) {
-        item(key = "artists_empty") { HintText("No artists found yet.") }
+        animatedItem(key = "artists_empty") { HintText("No artists found yet.") }
         return
     }
-    item(key = "artists_top") { Spacer(Modifier.height(16.dp)) }
-    items(artists, key = { "ar${it.name}" }) { artist ->
+    animatedItem(key = "artists_top") { Spacer(Modifier.height(16.dp)) }
+    animatedItems(artists, key = { "ar${it.name}" }) { artist ->
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -470,8 +475,8 @@ private fun LazyListScope.playlistsSection(
     actions: HomeActions,
     onOpen: (Playlist) -> Unit
 ) {
-    item(key = "pl_top") { Spacer(Modifier.height(16.dp)) }
-    item(key = "pl_create") {
+    animatedItem(key = "pl_top") { Spacer(Modifier.height(16.dp)) }
+    animatedItem(key = "pl_create") {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -503,11 +508,11 @@ private fun LazyListScope.playlistsSection(
         }
     }
     if (playlists.isEmpty()) {
-        item(key = "pl_empty") {
+        animatedItem(key = "pl_empty") {
             HintText("No playlists yet. Create one, then add songs with the three-dot menu.")
         }
     }
-    items(playlists, key = { "pl${it.id}" }) { playlist ->
+    animatedItems(playlists, key = { "pl${it.id}" }) { playlist ->
         val cover = playlist.songIds.firstNotNullOfOrNull { byId[it] }
         Row(
             modifier = Modifier
@@ -601,16 +606,26 @@ private fun FilterChips(selected: Int, onSelect: (Int) -> Unit) {
     ) {
         FILTERS.forEachIndexed { index, label ->
             val isSelected = index == selected
+            val chipColor by animateColorAsState(
+                targetValue = if (isSelected) SonixGreen else SonixCard,
+                animationSpec = tween(220),
+                label = "chipColor"
+            )
+            val chipTextColor by animateColorAsState(
+                targetValue = if (isSelected) Color.Black else Color.White,
+                animationSpec = tween(220),
+                label = "chipText"
+            )
             Box(
                 modifier = Modifier
+                    .pressClickable(pressedScale = 0.93f) { onSelect(index) }
                     .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) SonixGreen else SonixCard)
-                    .clickable { onSelect(index) }
+                    .background(chipColor)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) Color.Black else Color.White,
+                    color = chipTextColor,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -661,10 +676,10 @@ private fun FeaturedGrid(features: List<Feature>, onClick: (Feature) -> Unit) {
 private fun FeaturedBox(feature: Feature, modifier: Modifier, onClick: () -> Unit) {
     Row(
         modifier = modifier
+            .pressClickable(pressedScale = 0.96f, onClick = onClick)
             .height(56.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(SonixCard.copy(alpha = 0.9f))
-            .clickable(onClick = onClick),
+            .background(SonixCard.copy(alpha = 0.9f)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Artwork(feature.cover, Modifier.size(56.dp), RoundedCornerShape(0.dp))
@@ -699,8 +714,8 @@ private fun FeaturedBox(feature: Feature, modifier: Modifier, onClick: () -> Uni
 private fun SongCard(song: Song, onClick: () -> Unit) {
     Column(
         Modifier
+            .pressClickable(pressedScale = 0.95f, onClick = onClick)
             .width(150.dp)
-            .clickable(onClick = onClick)
     ) {
         Artwork(song, Modifier.size(150.dp), RoundedCornerShape(8.dp))
         Text(
@@ -728,8 +743,8 @@ private fun SongCard(song: Song, onClick: () -> Unit) {
 private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
     Column(
         Modifier
+            .pressClickable(pressedScale = 0.95f, onClick = onClick)
             .width(150.dp)
-            .clickable(onClick = onClick)
     ) {
         Artwork(feature.cover, Modifier.size(150.dp), RoundedCornerShape(8.dp))
         Text(
@@ -753,7 +768,7 @@ private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
 
 @Composable
 private fun AlbumTile(album: Album, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick)) {
+    Column(modifier.pressClickable(pressedScale = 0.96f, onClick = onClick)) {
         Artwork(
             song = album.cover,
             modifier = Modifier
@@ -849,7 +864,7 @@ private fun PicksBody(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(picks, key = { it.key }) { feature ->
+                animatedItems(picks, key = { it.key }) { feature ->
                     FeatureCard(feature) { openFeature(feature) }
                 }
             }
