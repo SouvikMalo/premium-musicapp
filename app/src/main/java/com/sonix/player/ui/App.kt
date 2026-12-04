@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
@@ -25,6 +26,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +86,9 @@ private val tabs = listOf(
     Tab("Search", Icons.Filled.Search, Icons.Outlined.Search),
     Tab("Your Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)
 )
+
+/** What the detail pages animate between: the page, and how deep in the Back trail it is. */
+private data class DetailPage(val detail: Detail, val depth: Int)
 
 // Pages (album, artist, playlist, settings) glide in from the right and fade
 private val pageEnter: EnterTransition =
@@ -351,41 +356,62 @@ private fun SonixAppContent() {
                                 .fillMaxSize()
                                 .pointerInput(Unit) { detectTapGestures { } }
                         ) {
-                            if (shownDetail.kind == "Artist") {
-                                ArtistScreen(
-                                    artistName = shownDetail.title,
-                                    allSongs = state.songs,
-                                    playCounts = state.playCounts,
-                                    liked = state.liked,
-                                    playingSongId = playerState.song?.id,
-                                    onBack = closeDetail,
-                                    onPlay = { song, queue, source -> player.playQueue(queue, song, source) },
-                                    onSongMenu = { song -> optionsSong = song },
-                                    onToggleLike = { id -> viewModel.toggleLike(id) },
-                                    onOpenDetail = openDetail
-                                )
-                            } else {
-                            DetailScreen(
-                                detail = shownDetail,
-                                onBack = closeDetail,
-                                onPlay = { song ->
-                                    player.playQueue(
-                                        shownDetail.songs,
-                                        song,
-                                        PlaySource(shownDetail.kind, shownDetail.title)
+                            // moving between pages (album -> artist -> album ...) slides too
+                            AnimatedContent(
+                                targetState = DetailPage(shownDetail, detailTrail.size),
+                                contentKey = { it.detail },
+                                transitionSpec = {
+                                    val deeper = targetState.depth >= initialState.depth
+                                    val enter = slideInHorizontally(
+                                        tween(340, easing = FastOutSlowInEasing)
+                                    ) { if (deeper) it / 3 else -it / 5 } + fadeIn(tween(260))
+                                    val exit = slideOutHorizontally(
+                                        tween(300, easing = FastOutSlowInEasing)
+                                    ) { if (deeper) -it / 5 else it / 3 } + fadeOut(tween(240))
+                                    (enter togetherWith exit).also {
+                                        // going deeper: the new page lies on top; going back: the old one does
+                                        it.targetContentZIndex = if (deeper) 1f else -1f
+                                    }
+                                },
+                                label = "detailPages"
+                            ) { page ->
+                                val shown = page.detail
+                                if (shown.kind == "Artist") {
+                                    ArtistScreen(
+                                        artistName = shown.title,
+                                        allSongs = state.songs,
+                                        playCounts = state.playCounts,
+                                        liked = state.liked,
+                                        playingSongId = playerState.song?.id,
+                                        onBack = closeDetail,
+                                        onPlay = { song, queue, source -> player.playQueue(queue, song, source) },
+                                        onSongMenu = { song -> optionsSong = song },
+                                        onToggleLike = { id -> viewModel.toggleLike(id) },
+                                        onOpenDetail = openDetail
                                     )
-                                },
-                                onSongMenu = { song -> optionsSong = song },
-                                onDeletePlaylist = { id ->
-                                    viewModel.deletePlaylist(id)
-                                    detail = null
-                                    detailTrail = emptyList()
-                                },
-                                onSaveAiPlaylist = { playlist ->
-                                    viewModel.saveAiPlaylist(playlist)
-                                    Toast.makeText(context, "Saved to your playlists", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    DetailScreen(
+                                        detail = shown,
+                                        onBack = closeDetail,
+                                        onPlay = { song ->
+                                            player.playQueue(
+                                                shown.songs,
+                                                song,
+                                                PlaySource(shown.kind, shown.title)
+                                            )
+                                        },
+                                        onSongMenu = { song -> optionsSong = song },
+                                        onDeletePlaylist = { id ->
+                                            viewModel.deletePlaylist(id)
+                                            detail = null
+                                            detailTrail = emptyList()
+                                        },
+                                        onSaveAiPlaylist = { playlist ->
+                                            viewModel.saveAiPlaylist(playlist)
+                                            Toast.makeText(context, "Saved to your playlists", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
                                 }
-                            )
                             }
                         }
                     }
