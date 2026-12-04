@@ -8,6 +8,9 @@ const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 
 class CachedPicks(val time: Long, val picks: AiPicks)
 
+/** One entry in the search screen's Recents: type is song, album, artist or playlist. */
+data class RecentSearch(val type: String, val key: String)
+
 internal fun JSONArray?.longs(): List<Long> {
     if (this == null) return emptyList()
     return (0 until length()).map { optLong(it, -1L) }.filter { it >= 0L }
@@ -99,6 +102,24 @@ class AppStore(context: Context) {
             )
         }
         prefs.edit().putString("playlists", arr.toString()).apply()
+    }
+
+    // ---------- recent searches (newest first) ----------
+
+    fun loadRecentSearches(): List<RecentSearch> = try {
+        val arr = JSONArray(prefs.getString("recent_searches", "[]") ?: "[]")
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            RecentSearch(o.getString("t"), o.getString("k"))
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun saveRecentSearches(list: List<RecentSearch>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("t", it.type).put("k", it.key)) }
+        prefs.edit().putString("recent_searches", arr.toString()).apply()
     }
 
     // ---------- cached AI picks ----------

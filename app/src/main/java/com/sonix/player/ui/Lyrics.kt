@@ -137,9 +137,16 @@ fun LyricsPreviewCard(
     val end by animateColorAsState(palette.cardEnd, tween(700), label = "cardEnd")
     val index by remember(lyrics) { player.lineIndexFlow(lyrics) }.collectAsState(initial = -1)
 
-    // 5 lines: from the line being sung (synced) or from the top (not synced)
-    val firstLine = if (lyrics.synced) index.coerceIn(0, (lyrics.lines.size - 5).coerceAtLeast(0)) else 0
-    val preview = lyrics.lines.drop(firstLine).filter { it.text.isNotBlank() }.take(5)
+    // blank lines are skipped in the preview; remember where each line sat in the full lyrics
+    val shown = remember(lyrics) { lyrics.lines.withIndex().filter { it.value.text.isNotBlank() } }
+    val current = if (lyrics.synced) shown.indexOfLast { it.index <= index }.coerceAtLeast(0) else 0
+    val previewState = rememberLazyListState()
+
+    // new song: jump straight to the right place; then glide line by line as the song plays
+    LaunchedEffect(lyrics) { previewState.scrollToItem(current) }
+    LaunchedEffect(current) {
+        if (lyrics.synced) previewState.animateScrollToItem(current)
+    }
 
     Column(
         modifier = Modifier
@@ -156,15 +163,30 @@ fun LyricsPreviewCard(
             fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(14.dp))
-        preview.forEach { line ->
-            Text(
-                text = line.text,
-                color = palette.text,
-                fontSize = 18.sp,
-                lineHeight = 26.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
+        // a fixed window of about 5 lines; the lines glide up as the song moves on
+        LazyColumn(
+            state = previewState,
+            userScrollEnabled = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(176.dp)
+        ) {
+            itemsIndexed(shown) { position, entry ->
+                val target = when {
+                    !lyrics.synced -> palette.text
+                    position == current -> palette.text
+                    else -> palette.text.copy(alpha = 0.5f)
+                }
+                val color by animateColorAsState(target, tween(300), label = "previewLine")
+                Text(
+                    text = entry.value.text,
+                    color = color,
+                    fontSize = 18.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            }
         }
         Spacer(Modifier.height(16.dp))
         Box(

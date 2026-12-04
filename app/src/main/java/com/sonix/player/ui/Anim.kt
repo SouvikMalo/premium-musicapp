@@ -1,6 +1,7 @@
 package com.sonix.player.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -23,6 +24,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -88,21 +91,48 @@ fun PlayPauseIcon(isPlaying: Boolean, tint: Color, size: Dp) {
 }
 
 /**
- * List items that fade and slide smoothly when the list changes (switching a filter,
- * a song moving in Recent, a playlist being added ...).
+ * Shared "slide" progress for the Home filter chips (All, Music, Albums ...).
+ * progress goes 0 -> 1 when the filter changes; direction is +1 (new content comes from the
+ * right) or -1 (from the left).
  */
-fun LazyListScope.animatedItem(key: Any, content: @Composable LazyItemScope.() -> Unit) {
+@Stable
+class SectionSlide {
+    val progress = Animatable(1f)
+    var direction: Int = 1
+}
+
+val LocalSectionSlide = compositionLocalOf<SectionSlide?> { null }
+
+/** Slides the item in from the side while a filter change is running. No fading. */
+private fun Modifier.sectionSlide(slide: SectionSlide?): Modifier =
+    if (slide == null) this else graphicsLayer {
+        val p = slide.progress.value
+        if (p < 1f) translationX = slide.direction * (1f - p) * size.width * 0.5f
+    }
+
+/**
+ * List items. When the list changes, items slide sideways (filter switch) or move smoothly
+ * to their new place (a song moving in Recent). They no longer fade.
+ */
+fun LazyListScope.animatedItem(
+    key: Any,
+    slide: Boolean = true,
+    content: @Composable LazyItemScope.() -> Unit
+) {
     item(key = key) {
-        Box(Modifier.animateItem()) { content() }
+        val s = if (slide) LocalSectionSlide.current else null
+        Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).sectionSlide(s)) { content() }
     }
 }
 
 fun <T> LazyListScope.animatedItems(
     list: List<T>,
     key: (T) -> Any,
+    slide: Boolean = true,
     content: @Composable LazyItemScope.(T) -> Unit
 ) {
     items(list, key = key) { value ->
-        Box(Modifier.animateItem()) { content(value) }
+        val s = if (slide) LocalSectionSlide.current else null
+        Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).sectionSlide(s)) { content(value) }
     }
 }

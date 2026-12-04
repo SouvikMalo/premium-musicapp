@@ -1,6 +1,7 @@
 package com.sonix.player.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -224,6 +229,20 @@ fun HomeScreen(
         { feature: Feature -> openFeatureIn(feature, picksQueue, PlaySource("Home", "Picked for you")) }
     }
 
+    // sliding when the filter chip changes (no fading)
+    val slide = remember { SectionSlide() }
+    val slideScope = rememberCoroutineScope()
+    val changeFilter: (Int) -> Unit = { new ->
+        if (new != filter) {
+            slide.direction = if (new > filter) 1 else -1
+            slideScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                slide.progress.snapTo(0f)
+                slide.progress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+            }
+        }
+        onFilterChange(new)
+    }
+
     Box(Modifier.fillMaxSize().background(SonixBackground)) {
         // Spotify-style colour wash at the top
         Box(
@@ -250,9 +269,10 @@ fun HomeScreen(
                 )
             }
 
-            else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+            else -> CompositionLocalProvider(LocalSectionSlide provides slide) {
+              LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item(key = "header") { Header(actions.onOpenSettings) }
-                item(key = "chips") { FilterChips(filter, onFilterChange) }
+                item(key = "chips") { FilterChips(filter, changeFilter) }
 
                 when (filter) {
                     0 -> homeSections(featured, recent, picks, state, actions, openFeatured, openPick)
@@ -262,6 +282,7 @@ fun HomeScreen(
                     4 -> artistsSection(artists, openArtist)
                     else -> playlistsSection(state.playlists, byId, actions, openPlaylist)
                 }
+              }
             }
         }
     }
@@ -864,7 +885,7 @@ private fun PicksBody(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                animatedItems(picks, key = { it.key }) { feature ->
+                animatedItems(picks, key = { it.key }, slide = false) { feature ->
                     FeatureCard(feature) { openFeature(feature) }
                 }
             }

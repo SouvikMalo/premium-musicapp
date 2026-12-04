@@ -7,6 +7,7 @@ import com.sonix.player.data.AiPicks
 import com.sonix.player.data.AppStore
 import com.sonix.player.data.MusicRepository
 import com.sonix.player.data.Playlist
+import com.sonix.player.data.RecentSearch
 import com.sonix.player.data.Recommender
 import com.sonix.player.data.Song
 import com.sonix.player.data.SongDetails
@@ -33,6 +34,7 @@ data class HomeState(
     val playlists: List<Playlist> = emptyList(),
     val hasApiKey: Boolean = false,
     val liked: Set<Long> = emptySet(),
+    val recentSearches: List<RecentSearch> = emptyList(),
     val ai: AiState = AiState()
 )
 
@@ -62,7 +64,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         return HomeState(
             hasApiKey = store.apiKey.isNotBlank(),
             playlists = playlists,
-            liked = likedIds(playlists)
+            liked = likedIds(playlists),
+            recentSearches = store.loadRecentSearches()
         )
     }
 
@@ -131,6 +134,20 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         updatePlaylists(updated)
+    }
+
+    // ---------- recent searches ----------
+
+    fun addRecentSearch(item: RecentSearch) {
+        val list = (listOf(item) + _state.value.recentSearches.filter { it != item }).take(30)
+        store.saveRecentSearches(list)
+        _state.update { it.copy(recentSearches = list) }
+    }
+
+    fun removeRecentSearch(item: RecentSearch) {
+        val list = _state.value.recentSearches.filter { it != item }
+        store.saveRecentSearches(list)
+        _state.update { it.copy(recentSearches = list) }
     }
 
     // ---------- playlists ----------

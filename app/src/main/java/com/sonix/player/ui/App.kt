@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -90,8 +91,22 @@ private val pageEnter: EnterTransition =
 private val pageExit: ExitTransition =
     slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(220))
 
+/** The app's English font is applied here, for every screen, dialog and sheet. */
 @Composable
 fun SonixApp() {
+    val context = LocalContext.current
+    val family = remember { AppFonts.family(context) }
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme,
+        shapes = MaterialTheme.shapes,
+        typography = AppFonts.typography(family)
+    ) {
+        SonixAppContent()
+    }
+}
+
+@Composable
+private fun SonixAppContent() {
     val context = LocalContext.current
     val viewModel: HomeViewModel = viewModel()
     val player: PlayerViewModel = viewModel()
@@ -207,6 +222,10 @@ fun SonixApp() {
         }
     }
 
+    // Back button on the Search tab goes to Home
+    BackHandler(enabled = selectedTab == 1 && !showSettings && detail == null && !showNowPlaying) {
+        selectedTab = 0
+    }
     // Back button: first closes Now Playing, then Settings / an album page
     BackHandler(enabled = showSettings || detail != null) {
         if (showSettings) showSettings = false else detail = null
@@ -290,7 +309,15 @@ fun SonixApp() {
                             listState = homeListState
                         )
 
-                        1 -> Placeholder("Search")
+                        1 -> SearchScreen(
+                            state = state,
+                            playingSongId = playerState.song?.id,
+                            actions = actions,
+                            onToggleLike = { id -> viewModel.toggleLike(id) },
+                            onAddRecent = { viewModel.addRecentSearch(it) },
+                            onRemoveRecent = { viewModel.removeRecentSearch(it) },
+                            onBack = { selectedTab = 0 }
+                        )
                         else -> Placeholder("Your Library")
                     }
                 }
