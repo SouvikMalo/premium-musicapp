@@ -460,7 +460,7 @@ fun SearchScreen(
                                 onClick = { open(hit, listOfNotNull((hit as? Hit.OfSong)?.song)) }
                             ) {
                                 if (hit is Hit.OfSong) {
-                                    LikeButton(hit.song.id in state.liked) { onToggleLike(hit.song.id) }
+                                    AddCheckButton(hit.song.id in state.liked) { onToggleLike(hit.song.id) }
                                 }
                                 IconButton(onClick = { onRemoveRecent(recent) }) {
                                     Icon(
@@ -495,7 +495,7 @@ fun SearchScreen(
                                     tint = Color.White
                                 )
                             }
-                            LikeButton(hit.song.id in state.liked) { onToggleLike(hit.song.id) }
+                            AddCheckButton(hit.song.id in state.liked) { onToggleLike(hit.song.id) }
                         }
                     }
                 }
@@ -585,7 +585,7 @@ private fun VerifiedBadge() {
 
 /** "+" turns into a green check once the song is in Liked Songs. */
 @Composable
-private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
+internal fun AddCheckButton(liked: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .pressClickable(pressedScale = 0.85f, onClick = onClick)

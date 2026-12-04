@@ -121,6 +121,21 @@ private fun SonixAppContent() {
     var lastDetail by remember { mutableStateOf<Detail?>(null, referentialEqualityPolicy()) }
     SideEffect { if (detail != null) lastDetail = detail }
 
+    // pages opened from another page (album -> artist -> album ...) so Back goes one step back
+    var detailTrail by remember { mutableStateOf<List<Detail>>(emptyList()) }
+    val openDetail: (Detail) -> Unit = { d ->
+        detail?.let { detailTrail = detailTrail + it }
+        detail = d
+    }
+    val closeDetail: () -> Unit = {
+        if (detailTrail.isNotEmpty()) {
+            detail = detailTrail.last()
+            detailTrail = detailTrail.dropLast(1)
+        } else {
+            detail = null
+        }
+    }
+
     // Home keeps its filter and scroll position while other pages are open
     var homeFilter by rememberSaveable { mutableIntStateOf(0) }
     val homeListState = rememberLazyListState()
@@ -228,7 +243,7 @@ private fun SonixAppContent() {
     }
     // Back button: first closes Now Playing, then Settings / an album page
     BackHandler(enabled = showSettings || detail != null) {
-        if (showSettings) showSettings = false else detail = null
+        if (showSettings) showSettings = false else closeDetail()
     }
     BackHandler(enabled = showNowPlaying) { showNowPlaying = false }
 
@@ -236,7 +251,7 @@ private fun SonixAppContent() {
         HomeActions(
             onPlay = { song, queue, source -> player.playQueue(queue, song, source) },
             onOpenSettings = { showSettings = true },
-            onOpenDetail = { d -> detail = d },
+            onOpenDetail = { d -> openDetail(d) },
             onSongMenu = { song -> optionsSong = song },
             onCreatePlaylist = {
                 pendingSong = null
@@ -267,6 +282,7 @@ private fun SonixAppContent() {
                                     selectedTab = index
                                     showSettings = false
                                     detail = null
+                                    detailTrail = emptyList()
                                 },
                                 icon = {
                                     Icon(
@@ -335,9 +351,23 @@ private fun SonixAppContent() {
                                 .fillMaxSize()
                                 .pointerInput(Unit) { detectTapGestures { } }
                         ) {
+                            if (shownDetail.kind == "Artist") {
+                                ArtistScreen(
+                                    artistName = shownDetail.title,
+                                    allSongs = state.songs,
+                                    playCounts = state.playCounts,
+                                    liked = state.liked,
+                                    playingSongId = playerState.song?.id,
+                                    onBack = closeDetail,
+                                    onPlay = { song, queue, source -> player.playQueue(queue, song, source) },
+                                    onSongMenu = { song -> optionsSong = song },
+                                    onToggleLike = { id -> viewModel.toggleLike(id) },
+                                    onOpenDetail = openDetail
+                                )
+                            } else {
                             DetailScreen(
                                 detail = shownDetail,
-                                onBack = { detail = null },
+                                onBack = closeDetail,
                                 onPlay = { song ->
                                     player.playQueue(
                                         shownDetail.songs,
@@ -349,12 +379,14 @@ private fun SonixAppContent() {
                                 onDeletePlaylist = { id ->
                                     viewModel.deletePlaylist(id)
                                     detail = null
+                                    detailTrail = emptyList()
                                 },
                                 onSaveAiPlaylist = { playlist ->
                                     viewModel.saveAiPlaylist(playlist)
                                     Toast.makeText(context, "Saved to your playlists", Toast.LENGTH_SHORT).show()
                                 }
                             )
+                            }
                         }
                     }
                 }
@@ -441,12 +473,12 @@ private fun SonixAppContent() {
                         .filter { it.album.isNotBlank() && it.albumId == song.albumId }
                         .sortedBy { it.track }
                     if (albumSongs.isNotEmpty()) {
-                        detail = Detail(
+                        openDetail(Detail(
                             kind = "Album",
                             title = song.album,
                             subtitle = dotted(albumArtist(albumSongs), "${albumSongs.size} songs"),
                             songs = albumSongs
-                        )
+                        ))
                         showSettings = false
                         showNowPlaying = false
                     }
